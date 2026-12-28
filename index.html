@@ -93,7 +93,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <input type="file" id="file" accept="image/*" multiple tabindex="-1" aria-hidden="true">
     <button class="main" id="addBtn" aria-expanded="false" aria-controls="pick">사진으로 단어 추가</button>
     <div id="pick" class="hidden"><button class="btn" id="pickGal">갤러리에서 고르기</button><button class="btn" id="pickCam">무음카메라로 찍기</button></div>
-    <div class="msg" id="msg" role="status">단어장 한 페이지를 사진 한 장으로 찍으면 바로 등록됩니다. 여러 장도 됩니다.</div>
+    <div class="msg" id="msg" role="status">단어장 한 페이지(펼친 두 페이지도 됨)를 찍으면 바로 등록됩니다. WEEK와 쪽 번호가 보이게 찍으면 WEEK별로 나뉩니다.</div>
     <button class="btn hidden" id="retryBtn" style="margin-top:8px">실패한 사진 다시 읽기</button>
   </div>
   <div class="sync"><div><span id="sync" role="status"></span><div id="who"></div></div><div class="sbtn"><button class="mini hidden" id="syncBtn"></button><button class="mini hidden" id="outBtn">로그아웃</button></div></div>
@@ -127,7 +127,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.4.1</footer>
+  <footer>v1.5.0</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -140,14 +140,19 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
 const LS='flash-v2';
 let store={};try{store=JSON.parse(localStorage.getItem(LS))||{}}catch(e){}
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(store));return true}catch(e){return false}};
-/* 카드: {id, w:단어, m:뜻, d:등록한 날(YYYY-MM-DD), p:그날의 페이지 번호, o:페이지 안 순서}
+/* 카드: {id, w:단어, m:뜻, d:등록한 날(YYYY-MM-DD), k:단어장 WEEK(없으면 null), p:페이지 번호(WEEK가 있으면 단어장 쪽 번호), o:페이지 안 순서}
    dirty: 아직 계정에 올리지 않은 카드, gone: 아직 계정에서 지우지 않은 카드, owner: 이 단어들의 계정 */
 store.cards=store.cards||[];store.mark=store.mark||{};store.star=store.star||{};store.dirty=store.dirty||{};store.gone=store.gone||{};
 let rev=Date.now();
 const touch=id=>{if(store.cards.some(c=>c.id===id)){store.dirty[id]=++rev;later()}};
 const key=c=>c.id;
 const dayName=d=>{const [,m,x]=d.split('-');return `${+m}월 ${+x}일`};
-const where=c=>`${dayName(c.d)} ${c.p}페이지`;
+/* 묶음: 단어장 WEEK가 있으면 WEEK로, 없으면 등록한 날짜로 */
+const grp=c=>c.k?'w'+c.k:c.d;
+const grpName=g=>g[0]==='w'?`WEEK ${g.slice(1)}`:dayName(g);
+const grpList=()=>{const a=[...new Set(store.cards.map(grp))];return [...a.filter(g=>g[0]==='w').sort((x,y)=>x.slice(1)-y.slice(1)),...a.filter(g=>g[0]!=='w').sort().reverse()]};
+const lastGrp=cs=>{const ws=cs.filter(c=>c.k).map(c=>c.k);if(ws.length)return 'w'+Math.max(...ws);const ds=cs.map(c=>c.d).sort();return ds.length?ds[ds.length-1]:'all'};
+const where=c=>c.k?`WEEK ${c.k} · ${c.p}쪽`:`${dayName(c.d)} ${c.p}페이지`;
 let st={day:'all',q:'all',dir:'en',pool:'all',shuffle:false};
 let queue=[],i=0,flipped=false,right=0,wrong=0,editing=null;
 
@@ -161,16 +166,17 @@ $('shuffleBtn').onclick=()=>{st.shuffle=!st.shuffle;$('shuffleBtn').textContent=
 $('resetBtn').onclick=()=>{if(confirm('알아요/몰라요 기록을 지울까요? (단어와 별표는 유지)')){const ids=Object.keys(store.mark);store.mark={};ids.forEach(touch);save();build()}};
 
 function fillSel(){
-  const days=[...new Set(store.cards.map(c=>c.d))].sort().reverse();
+  const days=grpList();
   if(!days.includes(st.day))st.day='all';
-  $('daySel').innerHTML=`<option value="all">모든 날짜 (${store.cards.length})</option>`+days.map(d=>`<option value="${d}">${dayName(d)} (${store.cards.filter(c=>c.d===d).length})</option>`).join('');
+  $('daySel').innerHTML=`<option value="all">전체 (${store.cards.length})</option>`+days.map(d=>`<option value="${d}">${grpName(d)} (${store.cards.filter(c=>grp(c)===d).length})</option>`).join('');
   $('daySel').value=st.day;
-  const ps=st.day==='all'?[]:[...new Set(store.cards.filter(c=>c.d===st.day).map(c=>c.p))].sort((a,b)=>a-b);
+  const ps=st.day==='all'?[]:[...new Set(store.cards.filter(c=>grp(c)===st.day).map(c=>c.p))].sort((a,b)=>a-b);
   if(!ps.includes(+st.q))st.q='all';
-  $('qSel').innerHTML='<option value="all">모든 페이지</option>'+ps.map(p=>`<option value="${p}">${p}페이지</option>`).join('');
+  const pn=st.day[0]==='w'?'쪽':'페이지';
+  $('qSel').innerHTML='<option value="all">모든 페이지</option>'+ps.map(p=>`<option value="${p}">${p}${pn}</option>`).join('');
   $('qSel').value=st.q;$('qSel').disabled=st.day==='all';
 }
-const scope=()=>store.cards.filter(c=>(st.day==='all'||c.d===st.day)&&(st.q==='all'||c.p===+st.q));
+const scope=()=>store.cards.filter(c=>(st.day==='all'||grp(c)===st.day)&&(st.q==='all'||c.p===+st.q));
 function build(){
   let cs=scope();
   if(st.pool==='wrong')cs=cs.filter(c=>store.mark[key(c)]==='no');
@@ -295,7 +301,7 @@ async function doSync(){
     store.owner=uid;save();
   }
   status('계정에 저장하는 중…');
-  const sent={...store.dirty},rows=store.cards.filter(c=>sent[c.id]).map(c=>({user_id:uid,id:c.id,word:c.w.slice(0,500),meaning:(c.m||'').slice(0,2000),day:c.d,page:c.p,pos:c.o||0,mark:store.mark[c.id]||null,star:!!store.star[c.id]}));
+  const sent={...store.dirty},rows=store.cards.filter(c=>sent[c.id]).map(c=>({user_id:uid,id:c.id,word:c.w.slice(0,500),meaning:(c.m||'').slice(0,2000),day:c.d,week:c.k||null,page:c.p,pos:c.o||0,mark:store.mark[c.id]||null,star:!!store.star[c.id]}));
   for(const part of chunk(rows,500))must(await sb.from('flash_cards').upsert(part,{onConflict:'user_id,id'}));
   for(const id in sent)if(store.dirty[id]===sent[id])delete store.dirty[id];
   const dead=Object.keys(store.gone);
@@ -303,7 +309,7 @@ async function doSync(){
   save();
   const got=[];
   for(let a=0;;a+=1000){
-    const d=must(await sb.from('flash_cards').select('id,word,meaning,day,page,pos,mark,star').order('day').order('page').order('pos').order('id').range(a,a+999));
+    const d=must(await sb.from('flash_cards').select('id,word,meaning,day,week,page,pos,mark,star').order('week',{nullsFirst:false}).order('day').order('page').order('pos').order('id').range(a,a+999));
     got.push(...d);if(d.length<1000)break;
   }
   if(store.owner!==uid)return;
@@ -314,12 +320,12 @@ async function doSync(){
   for(const x of got){
     if(store.gone[x.id]&&!dead.includes(x.id))continue;
     if(mine.has(x.id)){keep(mine.get(x.id));mine.delete(x.id);continue}
-    cards.push({id:x.id,w:x.word,m:x.meaning,d:x.day,p:x.page,o:x.pos});if(x.mark)mark[x.id]=x.mark;if(x.star)star[x.id]=1;
+    cards.push({id:x.id,w:x.word,m:x.meaning,d:x.day,k:x.week||null,p:x.page,o:x.pos});if(x.mark)mark[x.id]=x.mark;if(x.star)star[x.id]=1;
   }
   mine.forEach(keep);dead.forEach(x=>delete store.gone[x]);
   store.cards=cards;store.mark=mark;store.star=star;save();
   if(snap()!==before){
-    if(empty&&cards.length)st.day=cards.map(c=>c.d).sort().pop();
+    if(empty&&cards.length)st.day=lastGrp(cards);
     fillSel();
     if(i===0&&!flipped&&editing===null)build();
     else{const by=new Map(cards.map(c=>[c.id,c]));queue=queue.map(c=>by.get(c.id)||c);if(editing===null)list()}
@@ -356,19 +362,22 @@ async function readAll(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session){$('loginBox').classList.remove('hidden');say('msg','로그인이 필요합니다.');return}
   await sync();
-  const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0;
+  const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0,lastAdd=null;
   const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
   for(let k=0;k<files.length;k++){
     const at=files.length>1?`${k+1}/${files.length}번째 사진`:'사진';
     say('msg',`${at}을 읽는 중… (10~30초)`);
     try{
-      const words=await readPhoto(base,session.access_token,await shrink(files[k],2000),t=>say('msg',`${at}: ${t}`));
-      const page=Math.max(0,...store.cards.filter(c=>c.d===day).map(c=>c.p))+1,fresh=[];
+      const got=await readPhoto(base,session.access_token,await shrink(files[k],2000),t=>say('msg',`${at}: ${t}`)),words=got.words;
+      /* WEEK와 모든 단어의 쪽 번호를 읽었으면 단어장 기준, 아니면 등록한 날짜 기준 */
+      const book=got.week&&words.every(x=>x.p);if(book)lastAdd='w'+got.week;else lastAdd=day;
+      const page=Math.max(0,...store.cards.filter(c=>!c.k&&c.d===day).map(c=>c.p))+1,fresh=[],cnt={};
       const have=new Set(store.cards.map(c=>c.w.toLowerCase()));
       for(const x of words){
         const l=x.w.toLowerCase();if(have.has(l)){dup++;continue}
         have.add(l);if(!x.m)blank++;
-        fresh.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),w:x.w,m:x.m,d:day,p:page,o:fresh.length});
+        const pp=book?x.p:page,o=book?(cnt[pp]=(cnt[pp]??Math.max(-1,...store.cards.filter(c=>c.k===got.week&&c.p===pp).map(c=>c.o||0))+1)+1)-1:fresh.length;
+        fresh.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),w:x.w,m:x.m,d:day,k:book?got.week:null,p:pp,o});
       }
       store.cards.push(...fresh);fresh.forEach(c=>touch(c.id));
       if(!save()){const bad=new Set(fresh.map(c=>c.id));store.cards=store.cards.filter(c=>!bad.has(c.id));bad.forEach(x=>delete store.dirty[x]);throw new Error('브라우저 저장 공간에 저장하지 못했습니다.')}
@@ -376,7 +385,7 @@ async function readAll(){
     }catch(err){failed.push(files[k]);notes.push(`${at} 실패: ${err.message}`)}
   }
   pending=failed;$('retryBtn').classList.toggle('hidden',!failed.length);
-  if(added){st.day=day;st.q='all';st.pool='all';[...$('poolSeg').children].forEach(b=>b.classList.toggle('on',b.dataset.v==='all'));fillSel();build()}
+  if(added){st.day=lastAdd;st.q='all';st.pool='all';[...$('poolSeg').children].forEach(b=>b.classList.toggle('on',b.dataset.v==='all'));fillSel();build()}
   const t=[];
   if(added)t.push(`${added}개를 등록했습니다. 아래 「단어 목록 보기」에서 틀린 글자가 없는지 확인하세요.`);
   if(dup)t.push(`이미 있는 단어 ${dup}개는 건너뛰었습니다.`);
@@ -385,18 +394,20 @@ async function readAll(){
 }
 async function readPhoto(base,token,dataUrl,tell){
   let first=null,why='';
-  try{first=await ask(base,token,gwModel(),dataUrl);if(first.words.length)return first.words}
+  try{first=await ask(base,token,gwModel(),dataUrl);if(first.words.length)return first}
   catch(err){if(err.auth)throw err;why=err.message}
   const alt=await visionModel(base,token,first?first.used:gwModel());
-  if(alt){tell(`다른 모델(${alt})로 다시 읽는 중…`);const o=await ask(base,token,alt,dataUrl);if(o.words.length)return o.words;why=''}
+  if(alt){tell(`다른 모델(${alt})로 다시 읽는 중…`);const o=await ask(base,token,alt,dataUrl);if(o.words.length)return o;why=''}
   throw new Error(why||'사진에서 단어를 찾지 못했습니다. 한 페이지가 꽉 차게 다시 찍어 보세요.');
 }
 async function ask(base,token,model,dataUrl){
   let res;
   try{res=await fetch(base+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
     body:JSON.stringify({model,temperature:0,messages:[{role:'user',content:[{type:'text',text:
-`이 사진은 영어 단어장의 한 페이지다. 외워야 할 표제어(영어 단어·숙어)와 그 한국어 뜻을 위에서 아래 순서로 읽어 아래 JSON 하나만 출력하라. 설명·코드블록 없이.
-{"words":[{"w":"영어 표제어","m":"한국어 뜻"}]}
+`이 사진은 영어 단어장의 한 페이지(또는 펼친 두 페이지)다. 외워야 할 표제어(영어 단어·숙어)와 그 한국어 뜻을 왼쪽 페이지부터, 각 페이지 안에서는 단을 따라 위에서 아래 순서로 읽어 아래 JSON 하나만 출력하라. 설명·코드블록 없이.
+{"week":1,"words":[{"w":"영어 표제어","m":"한국어 뜻","p":6}]}
+- week: 페이지에 인쇄된 주차(예: "WEEK 1", "DAY 3", "1주")의 숫자. 사진에 보이지 않으면 null.
+- p: 그 표제어가 있는 페이지 아래쪽에 인쇄된 쪽 번호. 보이지 않으면 null. 추측하지 않는다.
 - 사진에 인쇄된 글자를 그대로 옮긴다. 표제어를 빠뜨리지 않는다.
 - 뜻이 여러 개면 쉼표로 잇는다. 품사가 다르면 " / "로 나눈다.
 - 예문, 예문 해석, 발음기호, 번호, 유의어·반의어·파생어는 넣지 않는다.
@@ -410,8 +421,9 @@ async function ask(base,token,model,dataUrl){
   let arr=[];const m=txt.match(/\{[\s\S]*\}/);
   try{arr=JSON.parse(m[0]).words}
   catch(e){arr=(txt.match(/\{[^{}]*\}/g)||[]).map(t=>{try{return JSON.parse(t)}catch(e){return null}})}
-  const words=(Array.isArray(arr)?arr:[]).filter(x=>x&&typeof x.w==='string'&&/[a-z]/i.test(x.w)).map(x=>({w:x.w.trim(),m:typeof x.m==='string'?x.m.trim():''}));
-  return {words,used:(j&&j.model)||model};
+  const words=(Array.isArray(arr)?arr:[]).filter(x=>x&&typeof x.w==='string'&&/[a-z]/i.test(x.w)).map(x=>({w:x.w.trim(),m:typeof x.m==='string'?x.m.trim():'',p:Number.isInteger(+x.p)&&+x.p>0&&x.p!==null&&x.p!==''?+x.p:null}));
+  let week=null;try{const w=+JSON.parse(m[0]).week;if(Number.isInteger(w)&&w>0)week=w}catch(e){}
+  return {words,week,used:(j&&j.model)||model};
 }
 async function visionModel(base,token,tried){
   try{
@@ -535,7 +547,7 @@ return {open(){pts.clear();$('cam').hidden=false;document.body.style.overflow='h
 
 document.addEventListener('keydown',e=>{if(!$('cam').hidden)return;if(/^(SELECT|INPUT|BUTTON|SUMMARY)$/.test(e.target.tagName))return;
   if(e.code==='Space'){e.preventDefault();flip()}else if(e.key==='ArrowRight')answer(true);else if(e.key==='ArrowLeft')answer(false);else if(e.key==='ArrowUp')prev()});
-{const ds=store.cards.map(c=>c.d).sort();if(ds.length)st.day=ds[ds.length-1]}
+st.day=lastGrp(store.cards);
 fillSel();build();sync();
 /* iOS 사파리는 viewport의 확대 금지를 무시하므로 두 손가락 확대를 직접 막는다 */
 ['gesturestart','gesturechange'].forEach(n=>document.addEventListener(n,e=>e.preventDefault(),{passive:false}));

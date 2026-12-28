@@ -127,7 +127,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.4.0</footer>
+  <footer>v1.4.1</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -230,13 +230,28 @@ const lsObj=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}')||{}}catch(e
 store.cfg=store.cfg||{};
 function gwBase(){
   const magi=lsObj('magi_settings_v1');
-  let s=(store.cfg.gw||lsObj('carlog_cfg_v1').gw||(magi.keys&&magi.keys.pi)||'').trim().replace(/\/+$/,'');
+  let s=(store.cfg.gw||lsObj('carlog_cfg_v1').gw||(magi.keys&&magi.keys.pi)||'').replace(/[\s\u200b-\u200d\u2060\ufeff]/g,'');
   if(s&&!/^https?:\/\//i.test(s))s='https://'+s;
-  return s.replace(/\/v1$/,'');
+  /* 뒤에 /v1 같은 경로가 붙어 있어도 서버 주소만 쓴다 */
+  try{return s?new URL(s).origin:''}catch(e){return ''}
 }
 const gwModel=()=>store.cfg.model||lsObj('carlog_cfg_v1').model||'auto:smart';
 $('gw').value=store.cfg.gw||'';$('model').value=store.cfg.model||'';
-$('saveCfg').onclick=()=>{store.cfg={gw:$('gw').value.trim(),model:$('model').value.trim()};save();const b=gwBase();say('cfgMsg',b?'저장했습니다. 사용할 주소: '+b:'저장했지만 서버 주소가 없습니다.',b?'ok':'err')};
+const keepCfg=()=>{store.cfg={gw:$('gw').value.trim(),model:$('model').value.trim()};save()};
+$('gw').onchange=$('model').onchange=keepCfg;
+$('saveCfg').onclick=async()=>{
+  keepCfg();const b=gwBase();
+  if(!b)return say('cfgMsg','저장했지만 쓸 수 있는 서버 주소가 없습니다. 주소를 다시 확인하세요.','err');
+  say('cfgMsg',`저장했습니다. ${b} 연결을 확인하는 중…`);
+  try{
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session)return say('cfgMsg','저장했습니다. 로그인하면 연결까지 확인할 수 있습니다.');
+    const res=await fetch(b+'/v1/models?available=1',{headers:{'Authorization':'Bearer '+session.access_token}}),j=await res.json().catch(()=>null);
+    if(!res.ok||!j||!Array.isArray(j.data))throw Error(errText(j,res.status));
+    say('cfgMsg',`연결됐습니다. 사용할 주소: ${b} · 모델 ${j.data.length}개`,'ok');
+  }catch(e){say('cfgMsg',`저장했지만 ${b}에 연결하지 못했습니다: ${e.message}`,'err')}
+};
+const errText=(j,n)=>{const x=j&&j.error;return ((x&&(x.message||(typeof x==='string'&&x)))||'서버 오류')+` (HTTP ${n})`};
 function say(id,t,k){const e=$(id);e.textContent=t;e.className='msg '+(k||'')}
 
 /* ---------- 계정 저장: 바뀐 카드를 올린 뒤 계정의 전체 목록을 받아 맞춘다. 오프라인이면 이 기기에 두었다가 나중에 올린다 ---------- */
@@ -389,7 +404,7 @@ async function ask(base,token,model,dataUrl){
 - 영어 단어가 없는 사진이면 {"words":[]}만 출력한다.`},{type:'image_url',image_url:{url:dataUrl}}]}]})})}
   catch(e){throw new Error('개인 서버에 연결하지 못했습니다. 라즈베리파이가 켜져 있는지 확인하세요.')}
   const j=await res.json().catch(()=>null);
-  if(!res.ok){const x=j&&j.error;const err=new Error((x&&(x.message||(typeof x==='string'&&x)))||'HTTP '+res.status);err.auth=res.status===401||res.status===403;throw err}
+  if(!res.ok){const err=new Error(errText(j,res.status)+(res.status===404?`\n요청한 주소: ${base}/v1/chat/completions · 모델: ${model}`:''));err.auth=res.status===401||res.status===403;throw err}
   const c=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content;
   const txt=String(Array.isArray(c)?c.map(t=>t.text||'').join(''):c||'').replace(/<think>[\s\S]*?<\/think>/g,'');
   let arr=[];const m=txt.match(/\{[\s\S]*\}/);

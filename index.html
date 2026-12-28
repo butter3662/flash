@@ -82,6 +82,7 @@ select{font-size:16px}
 #cam #cundo{grid-column:1;justify-self:start;width:54px;height:54px;padding:0;border-radius:12px;background:#242827 center/cover;font-size:13px;text-shadow:0 0 4px #000,0 0 4px #000}
 #cam #cdone{justify-self:end}
 .sync{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub);margin:-4px 2px 8px;min-height:34px}
+#who{overflow-wrap:anywhere}.sbtn{flex:none}
 footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
 </style>
 </head>
@@ -95,7 +96,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <div class="msg" id="msg" role="status">단어장 한 페이지를 사진 한 장으로 찍으면 바로 등록됩니다. 여러 장도 됩니다.</div>
     <button class="btn hidden" id="retryBtn" style="margin-top:8px">실패한 사진 다시 읽기</button>
   </div>
-  <div class="sync"><span id="sync" role="status"></span><button class="mini hidden" id="syncBtn"></button></div>
+  <div class="sync"><div><span id="sync" role="status"></span><div id="who"></div></div><div class="sbtn"><button class="mini hidden" id="syncBtn"></button><button class="mini hidden" id="outBtn">로그아웃</button></div></div>
   <form class="panel hidden" id="loginBox">
     <p>차계부와 같은 계정으로 로그인하면 단어가 계정에 저장되어 다른 기기에서도 보입니다.</p>
     <label for="email">이메일</label><input type="email" id="email" autocomplete="email" required>
@@ -126,7 +127,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.3.0</footer>
+  <footer>v1.4.0</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -243,6 +244,21 @@ let syncing=null,timer=0;
 function later(){clearTimeout(timer);timer=setTimeout(sync,1500)}
 function status(t,btn){$('sync').textContent=t;$('syncBtn').textContent=btn||'';$('syncBtn').classList.toggle('hidden',!btn)}
 $('syncBtn').onclick=()=>{if($('syncBtn').textContent==='로그인'){$('loginBox').classList.toggle('hidden')}else sync()};
+const who=mail=>{$('who').textContent=mail||'';$('outBtn').classList.toggle('hidden',!mail)};
+$('outBtn').onclick=async()=>{
+  if(busy)return alert('사진을 읽는 중입니다. 끝난 뒤 로그아웃하세요.');
+  $('outBtn').disabled=true;
+  try{
+    await sync();const n=waiting();
+    if(!confirm(n?`아직 계정에 저장하지 못한 변경 ${n}개가 사라집니다. 그래도 로그아웃할까요?`:'로그아웃할까요?\n이 브라우저의 차계부·MAGI·SEED 10K도 함께 로그아웃됩니다. 단어는 계정에 남아 있습니다.'))return;
+    /* local: 다른 기기의 로그인은 유지한다 */
+    const {error}=await sb.auth.signOut({scope:'local'});if(error)throw error;
+    clearTimeout(timer);if(syncing)await syncing;clearTimeout(timer);
+    if(store.owner)try{localStorage.removeItem(LS+':'+store.owner)}catch(e){}
+    Object.assign(store,{cards:[],mark:{},star:{},dirty:{},gone:{}});delete store.owner;save();
+    editing=null;fillSel();build();who('');await sync();
+  }catch(e){alert('로그아웃하지 못했습니다: '+e.message)}finally{$('outBtn').disabled=false}
+};
 const waiting=()=>Object.keys(store.dirty).length+Object.keys(store.gone).length;
 function sync(){clearTimeout(timer);return syncing||(syncing=doSync().catch(e=>{console.warn(e);const n=waiting();status(n?`계정에 저장하지 못함 · ${n}개는 이 기기에 보관 중`:'계정과 연결하지 못했습니다.','다시 시도')}).finally(()=>{syncing=null}))}
 const chunk=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,k)=>a.slice(k*n,k*n+n));
@@ -250,7 +266,8 @@ const must=x=>{if(x.error)throw x.error;return x.data};
 async function doSync(){
   if(!sb)throw Error('supabase-js 없음');
   const {data:{session}}=await sb.auth.getSession();
-  if(!session)return status(store.cards.length?'이 기기에만 저장되어 있습니다.':'로그인하면 단어가 계정에 저장됩니다.','로그인');
+  who(session&&(session.user.email||'로그인됨'));
+  if(!session)return status(store.cards.length?(store.owner?'로그아웃된 상태입니다. 바뀐 내용은 이 기기에만 남습니다.':'이 기기에만 저장되어 있습니다.'):'로그인하면 단어가 계정에 저장됩니다.','로그인');
   const uid=session.user.id;
   if(store.owner&&store.owner!==uid){ /* 다른 계정: 앞 계정의 단어는 따로 보관하고 섞지 않는다 */
     localStorage.setItem(LS+':'+store.owner,JSON.stringify(store));

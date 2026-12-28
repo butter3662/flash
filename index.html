@@ -81,6 +81,7 @@ select{font-size:16px}
 #cam #cshot{grid-column:2;width:78px;height:78px;border-radius:50%;background:#fff;border:5px solid #000;box-shadow:0 0 0 4px #fff;padding:0}#cshot:active{transform:scale(.9)}
 #cam #cundo{grid-column:1;justify-self:start;width:54px;height:54px;padding:0;border-radius:12px;background:#242827 center/cover;font-size:13px;text-shadow:0 0 4px #000,0 0 4px #000}
 #cam #cdone{justify-self:end}
+.sync{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub);margin:-4px 2px 8px;min-height:34px}
 footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
 </style>
 </head>
@@ -94,8 +95,9 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <div class="msg" id="msg" role="status">단어장 한 페이지를 사진 한 장으로 찍으면 바로 등록됩니다. 여러 장도 됩니다.</div>
     <button class="btn hidden" id="retryBtn" style="margin-top:8px">실패한 사진 다시 읽기</button>
   </div>
+  <div class="sync"><span id="sync" role="status"></span><button class="mini hidden" id="syncBtn"></button></div>
   <form class="panel hidden" id="loginBox">
-    <p>차계부와 같은 계정으로 로그인하면 고른 사진을 이어서 읽습니다.</p>
+    <p>차계부와 같은 계정으로 로그인하면 단어가 계정에 저장되어 다른 기기에서도 보입니다.</p>
     <label for="email">이메일</label><input type="email" id="email" autocomplete="email" required>
     <label for="pw">비밀번호</label><input type="password" id="pw" autocomplete="current-password" required>
     <button class="main" style="margin-top:12px">로그인</button>
@@ -124,7 +126,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.2.0</footer>
+  <footer>v1.3.0</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -137,8 +139,11 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
 const LS='flash-v2';
 let store={};try{store=JSON.parse(localStorage.getItem(LS))||{}}catch(e){}
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(store));return true}catch(e){return false}};
-/* 카드: {id, w:단어, m:뜻, d:등록한 날(YYYY-MM-DD), p:그날의 페이지 번호} */
-store.cards=store.cards||[];store.mark=store.mark||{};store.star=store.star||{};
+/* 카드: {id, w:단어, m:뜻, d:등록한 날(YYYY-MM-DD), p:그날의 페이지 번호, o:페이지 안 순서}
+   dirty: 아직 계정에 올리지 않은 카드, gone: 아직 계정에서 지우지 않은 카드, owner: 이 단어들의 계정 */
+store.cards=store.cards||[];store.mark=store.mark||{};store.star=store.star||{};store.dirty=store.dirty||{};store.gone=store.gone||{};
+let rev=Date.now();
+const touch=id=>{if(store.cards.some(c=>c.id===id)){store.dirty[id]=++rev;later()}};
 const key=c=>c.id;
 const dayName=d=>{const [,m,x]=d.split('-');return `${+m}월 ${+x}일`};
 const where=c=>`${dayName(c.d)} ${c.p}페이지`;
@@ -152,7 +157,7 @@ seg($('poolSeg'),v=>{st.pool=v;build()});
 $('daySel').onchange=e=>{st.day=e.target.value;st.q='all';fillSel();build()};
 $('qSel').onchange=e=>{st.q=e.target.value;build()};
 $('shuffleBtn').onclick=()=>{st.shuffle=!st.shuffle;$('shuffleBtn').textContent=st.shuffle?'섞기 ON':'섞기';build()};
-$('resetBtn').onclick=()=>{if(confirm('알아요/몰라요 기록을 지울까요? (단어와 별표는 유지)')){store.mark={};save();build()}};
+$('resetBtn').onclick=()=>{if(confirm('알아요/몰라요 기록을 지울까요? (단어와 별표는 유지)')){const ids=Object.keys(store.mark);store.mark={};ids.forEach(touch);save();build()}};
 
 function fillSel(){
   const days=[...new Set(store.cards.map(c=>c.d))].sort().reverse();
@@ -197,22 +202,22 @@ function render(){
   sc.ontouchend=e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>60){e.preventDefault();answer(dx>0)}};
 }
 function flip(){flipped=!flipped;const f=$('flip');if(f)f.classList.toggle('back',flipped)}
-function answer(ok){if(i>=queue.length)return;const k=key(queue[i]);store.mark[k]=ok?'ok':'no';save();ok?right++:wrong++;i++;flipped=false;render()}
+function answer(ok){if(i>=queue.length)return;const k=key(queue[i]);const nv=ok?'ok':'no';if(store.mark[k]!==nv){store.mark[k]=nv;touch(k)}save();ok?right++:wrong++;i++;flipped=false;render()}
 function skip(){if(i<queue.length){i++;flipped=false;render()}}
 function prev(){if(i>0){i--;flipped=false;render()}}
 function goWrong(){st.pool='wrong';[...$('poolSeg').children].forEach(b=>b.classList.toggle('on',b.dataset.v==='wrong'));build()}
-function toggleStar(e){e.stopPropagation();const k=key(queue[i]);store.star[k]?delete store.star[k]:store.star[k]=1;save();render()}
+function toggleStar(e){e.stopPropagation();const k=key(queue[i]);store.star[k]?delete store.star[k]:store.star[k]=1;touch(k);save();render()}
 function list(){
   $('delPage').classList.toggle('hidden',st.q==='all');
   $('list').innerHTML=scope().map(c=>c.id===editing
     ?`<tr><td colspan="2"><input type="text" id="edW" aria-label="단어" value="${esc(c.w)}"><input type="text" id="edM" aria-label="뜻" value="${esc(c.m)}"></td><td class="ed"><button class="mini" data-a="ok" data-id="${c.id}">저장</button></td></tr>`
     :`<tr><td>${where(c)}</td><td><b>${esc(c.w)}</b><br>${esc(c.m)||'(뜻 없음)'}</td><td class="ed"><button class="mini" data-a="ed" data-id="${c.id}">수정</button><button class="mini" data-a="del" data-id="${c.id}">삭제</button></td></tr>`).join('');
 }
-function drop(ids){store.cards=store.cards.filter(c=>!ids.has(c.id));ids.forEach(x=>{delete store.mark[x];delete store.star[x]});save();fillSel();build()}
+function drop(ids){store.cards=store.cards.filter(c=>!ids.has(c.id));ids.forEach(x=>{delete store.mark[x];delete store.star[x];delete store.dirty[x];store.gone[x]=1});later();save();fillSel();build()}
 $('list').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;const c=store.cards.find(x=>x.id===b.dataset.id);if(!c)return;
   if(b.dataset.a==='ed'){editing=c.id;list();$('edW').focus()}
-  else if(b.dataset.a==='ok'){const w=$('edW').value.trim();if(!w)return;c.w=w;c.m=$('edM').value.trim();editing=null;save();list();render()}
+  else if(b.dataset.a==='ok'){const w=$('edW').value.trim();if(!w)return;c.w=w;c.m=$('edM').value.trim();editing=null;touch(c.id);save();list();render()}
   else if(confirm(`"${c.w}"을(를) 지울까요?`))drop(new Set([c.id]));
 };
 $('delPage').onclick=()=>{const cs=scope();if(confirm(`${where(cs[0])} 단어 ${cs.length}개를 지울까요?`))drop(new Set(cs.map(c=>c.id)))};
@@ -233,6 +238,66 @@ $('gw').value=store.cfg.gw||'';$('model').value=store.cfg.model||'';
 $('saveCfg').onclick=()=>{store.cfg={gw:$('gw').value.trim(),model:$('model').value.trim()};save();const b=gwBase();say('cfgMsg',b?'저장했습니다. 사용할 주소: '+b:'저장했지만 서버 주소가 없습니다.',b?'ok':'err')};
 function say(id,t,k){const e=$(id);e.textContent=t;e.className='msg '+(k||'')}
 
+/* ---------- 계정 저장: 바뀐 카드를 올린 뒤 계정의 전체 목록을 받아 맞춘다. 오프라인이면 이 기기에 두었다가 나중에 올린다 ---------- */
+let syncing=null,timer=0;
+function later(){clearTimeout(timer);timer=setTimeout(sync,1500)}
+function status(t,btn){$('sync').textContent=t;$('syncBtn').textContent=btn||'';$('syncBtn').classList.toggle('hidden',!btn)}
+$('syncBtn').onclick=()=>{if($('syncBtn').textContent==='로그인'){$('loginBox').classList.toggle('hidden')}else sync()};
+const waiting=()=>Object.keys(store.dirty).length+Object.keys(store.gone).length;
+function sync(){clearTimeout(timer);return syncing||(syncing=doSync().catch(e=>{console.warn(e);const n=waiting();status(n?`계정에 저장하지 못함 · ${n}개는 이 기기에 보관 중`:'계정과 연결하지 못했습니다.','다시 시도')}).finally(()=>{syncing=null}))}
+const chunk=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,k)=>a.slice(k*n,k*n+n));
+const must=x=>{if(x.error)throw x.error;return x.data};
+async function doSync(){
+  if(!sb)throw Error('supabase-js 없음');
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session)return status(store.cards.length?'이 기기에만 저장되어 있습니다.':'로그인하면 단어가 계정에 저장됩니다.','로그인');
+  const uid=session.user.id;
+  if(store.owner&&store.owner!==uid){ /* 다른 계정: 앞 계정의 단어는 따로 보관하고 섞지 않는다 */
+    localStorage.setItem(LS+':'+store.owner,JSON.stringify(store));
+    const old=lsObj(LS+':'+uid),cfg=store.cfg;
+    for(const k in store)delete store[k];
+    Object.assign(store,{cards:[],mark:{},star:{},dirty:{},gone:{}},old,{cfg});
+  }
+  if(store.owner!==uid){
+    store.cards.forEach((c,k)=>{if(c.o===undefined)c.o=k;store.dirty[c.id]=store.dirty[c.id]||++rev});
+    store.owner=uid;save();
+  }
+  status('계정에 저장하는 중…');
+  const sent={...store.dirty},rows=store.cards.filter(c=>sent[c.id]).map(c=>({user_id:uid,id:c.id,word:c.w.slice(0,500),meaning:(c.m||'').slice(0,2000),day:c.d,page:c.p,pos:c.o||0,mark:store.mark[c.id]||null,star:!!store.star[c.id]}));
+  for(const part of chunk(rows,500))must(await sb.from('flash_cards').upsert(part,{onConflict:'user_id,id'}));
+  for(const id in sent)if(store.dirty[id]===sent[id])delete store.dirty[id];
+  const dead=Object.keys(store.gone);
+  for(const part of chunk(dead,100))must(await sb.from('flash_cards').delete().in('id',part));
+  save();
+  const got=[];
+  for(let a=0;;a+=1000){
+    const d=must(await sb.from('flash_cards').select('id,word,meaning,day,page,pos,mark,star').order('day').order('page').order('pos').order('id').range(a,a+999));
+    got.push(...d);if(d.length<1000)break;
+  }
+  if(store.owner!==uid)return;
+  /* 받는 동안 이 기기에서 바뀐 카드는 이 기기 것을 남긴다 */
+  const mine=new Map(store.cards.filter(c=>store.dirty[c.id]).map(c=>[c.id,c])),snap=()=>JSON.stringify([store.cards,store.mark,store.star]),before=snap(),empty=!store.cards.length;
+  const cards=[],mark={},star={};
+  const keep=c=>{cards.push(c);if(store.mark[c.id])mark[c.id]=store.mark[c.id];if(store.star[c.id])star[c.id]=1};
+  for(const x of got){
+    if(store.gone[x.id]&&!dead.includes(x.id))continue;
+    if(mine.has(x.id)){keep(mine.get(x.id));mine.delete(x.id);continue}
+    cards.push({id:x.id,w:x.word,m:x.meaning,d:x.day,p:x.page,o:x.pos});if(x.mark)mark[x.id]=x.mark;if(x.star)star[x.id]=1;
+  }
+  mine.forEach(keep);dead.forEach(x=>delete store.gone[x]);
+  store.cards=cards;store.mark=mark;store.star=star;save();
+  if(snap()!==before){
+    if(empty&&cards.length)st.day=cards.map(c=>c.d).sort().pop();
+    fillSel();
+    if(i===0&&!flipped&&editing===null)build();
+    else{const by=new Map(cards.map(c=>[c.id,c]));queue=queue.map(c=>by.get(c.id)||c);if(editing===null)list()}
+  }
+  if(waiting())later();
+  status(`계정에 저장됨 · 단어 ${cards.length}개`);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden||waiting())sync()});
+window.addEventListener('online',()=>sync());
+
 let pending=[],busy=false;
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length&&!busy){pending=fs;run()}};
 $('retryBtn').onclick=()=>run();
@@ -244,7 +309,7 @@ $('loginBox').onsubmit=async e=>{
   e.preventDefault();if(!sb)return;say('authMsg','로그인 중…');
   const {error}=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('pw').value});
   if(error)return say('authMsg','로그인하지 못했습니다: '+error.message,'err');
-  $('pw').value='';say('authMsg','');$('loginBox').classList.add('hidden');run();
+  $('pw').value='';say('authMsg','');$('loginBox').classList.add('hidden');await sync();run();
 };
 async function run(){
   if(busy||!pending.length)return;
@@ -258,6 +323,7 @@ async function readAll(){
   if(!base){$('cfgBox').open=true;throw new Error('개인 서버 주소가 없습니다. 맨 아래 「사진 인식 설정」에 차계부와 같은 주소를 넣으세요.')}
   const {data:{session}}=await sb.auth.getSession();
   if(!session){$('loginBox').classList.remove('hidden');say('msg','로그인이 필요합니다.');return}
+  await sync();
   const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0;
   const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
   for(let k=0;k<files.length;k++){
@@ -270,10 +336,10 @@ async function readAll(){
       for(const x of words){
         const l=x.w.toLowerCase();if(have.has(l)){dup++;continue}
         have.add(l);if(!x.m)blank++;
-        fresh.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),w:x.w,m:x.m,d:day,p:page});
+        fresh.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),w:x.w,m:x.m,d:day,p:page,o:fresh.length});
       }
-      store.cards.push(...fresh);
-      if(!save()){store.cards.splice(-fresh.length,fresh.length);throw new Error('브라우저 저장 공간에 저장하지 못했습니다.')}
+      store.cards.push(...fresh);fresh.forEach(c=>touch(c.id));
+      if(!save()){const bad=new Set(fresh.map(c=>c.id));store.cards=store.cards.filter(c=>!bad.has(c.id));bad.forEach(x=>delete store.dirty[x]);throw new Error('브라우저 저장 공간에 저장하지 못했습니다.')}
       added+=fresh.length;
     }catch(err){failed.push(files[k]);notes.push(`${at} 실패: ${err.message}`)}
   }
@@ -438,7 +504,7 @@ return {open(){pts.clear();$('cam').hidden=false;document.body.style.overflow='h
 document.addEventListener('keydown',e=>{if(!$('cam').hidden)return;if(/^(SELECT|INPUT|BUTTON|SUMMARY)$/.test(e.target.tagName))return;
   if(e.code==='Space'){e.preventDefault();flip()}else if(e.key==='ArrowRight')answer(true);else if(e.key==='ArrowLeft')answer(false);else if(e.key==='ArrowUp')prev()});
 {const ds=store.cards.map(c=>c.d).sort();if(ds.length)st.day=ds[ds.length-1]}
-fillSel();build();
+fillSel();build();sync();
 /* iOS 사파리는 viewport의 확대 금지를 무시하므로 두 손가락 확대를 직접 막는다 */
 ['gesturestart','gesturechange'].forEach(n=>document.addEventListener(n,e=>e.preventDefault(),{passive:false}));
 document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});

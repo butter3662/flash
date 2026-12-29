@@ -82,6 +82,7 @@ select{font-size:16px}
 #cam #cdone{justify-self:end}
 .sync{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub);margin:-4px 2px 8px;min-height:34px}
 #who{overflow-wrap:anywhere}.sbtn{flex:none}
+.wp input{display:inline-block;width:64px;margin:0 8px 0 2px}
 footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
 </style>
 </head>
@@ -120,13 +121,13 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
   <div class="bar"><i id="barFill"></i></div>
   <div class="meta"><span id="pos"></span><span id="score"></span></div>
   <div id="stage"></div>
-  <details><summary>단어 목록 보기</summary><button class="mini hidden" id="delPage">이 페이지 단어 모두 지우기</button><table id="list"></table></details>
+  <details><summary>단어 목록 보기</summary><button class="mini hidden" id="movePage">이 페이지 WEEK·쪽 바꾸기</button><button class="mini hidden" id="delPage">이 페이지 단어 모두 지우기</button><table id="list"></table></details>
   <details id="cfgBox"><summary>사진 인식 설정</summary>
     <label for="gw" style="display:block;margin:10px 0 4px">개인 서버 주소</label><input type="url" id="gw" placeholder="비워 두면 차계부·MAGI 주소를 씁니다">
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.6.0</footer>
+  <footer>v1.6.1</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -145,13 +146,15 @@ store.cards=store.cards||[];store.mark=store.mark||{};store.miss=store.miss||{};
 let rev=Date.now();
 const touch=id=>{if(store.cards.some(c=>c.id===id)){store.dirty[id]=++rev;later()}};
 const key=c=>c.id;
+/* 1 이상의 정수만: 12, "12", "12쪽", "WEEK 1" → 숫자, 나머지 → null */
+const int=v=>{const m=String(v??'').match(/(?:week|주차?)\D{0,3}(\d{1,4})/i)||String(v??'').match(/\d{1,4}/);return m&&+m[0].match(/\d+/)[0]>0?+m[0].match(/\d+/)[0]:null};
 const dayName=d=>{const [,m,x]=d.split('-');return `${+m}월 ${+x}일`};
 /* 묶음: 단어장 WEEK가 있으면 WEEK로, 없으면 등록한 날짜로 */
 const grp=c=>c.k?'w'+c.k:c.d;
 const grpName=g=>g[0]==='w'?`WEEK ${g.slice(1)}`:dayName(g);
 const grpList=()=>{const a=[...new Set(store.cards.map(grp))];return [...a.filter(g=>g[0]==='w').sort((x,y)=>x.slice(1)-y.slice(1)),...a.filter(g=>g[0]!=='w').sort().reverse()]};
 const lastGrp=cs=>{const ws=cs.filter(c=>c.k).map(c=>c.k);if(ws.length)return 'w'+Math.max(...ws);const ds=cs.map(c=>c.d).sort();return ds.length?ds[ds.length-1]:'all'};
-const where=c=>c.k?`WEEK ${c.k} · ${c.p}쪽`:`${dayName(c.d)} ${c.p}페이지`;
+const where=c=>c.k?`WEEK ${c.k} · ${c.p?c.p+'쪽':'쪽 번호 없음'}`:`${dayName(c.d)} ${c.p}페이지`;
 let st={day:'all',q:'all',dir:'en',pool:'all',shuffle:false};
 let queue=[],i=0,flipped=false,right=0,wrong=0,editing=null;
 
@@ -172,7 +175,7 @@ function fillSel(){
   const ps=st.day==='all'?[]:[...new Set(store.cards.filter(c=>grp(c)===st.day).map(c=>c.p))].sort((a,b)=>a-b);
   if(!ps.includes(+st.q))st.q='all';
   const pn=st.day[0]==='w'?'쪽':'페이지';
-  $('qSel').innerHTML='<option value="all">모든 페이지</option>'+ps.map(p=>`<option value="${p}">${p}${pn}</option>`).join('');
+  $('qSel').innerHTML='<option value="all">모든 페이지</option>'+ps.map(p=>`<option value="${p}">${p?p+pn:'쪽 번호 없음'}</option>`).join('');
   $('qSel').value=st.q;$('qSel').disabled=st.day==='all';
 }
 const scope=()=>store.cards.filter(c=>(st.day==='all'||grp(c)===st.day)&&(st.q==='all'||c.p===+st.q));
@@ -212,17 +215,23 @@ function skip(){if(i<queue.length){i++;flipped=false;render()}}
 function prev(){if(i>0){i--;flipped=false;render()}}
 function goWrong(){st.pool='wrong';[...$('poolSeg').children].forEach(b=>b.classList.toggle('on',b.dataset.v==='wrong'));build()}
 function list(){
-  $('delPage').classList.toggle('hidden',st.q==='all');
+  for(const b of ['movePage','delPage'])$(b).classList.toggle('hidden',st.q==='all');
   $('list').innerHTML=scope().map(c=>c.id===editing
-    ?`<tr><td colspan="2"><input type="text" id="edW" aria-label="단어" value="${esc(c.w)}"><input type="text" id="edM" aria-label="뜻" value="${esc(c.m)}"></td><td class="ed"><button class="mini" data-a="ok" data-id="${c.id}">저장</button></td></tr>`
+    ?`<tr><td colspan="2"><input type="text" id="edW" aria-label="단어" value="${esc(c.w)}"><input type="text" id="edM" aria-label="뜻" value="${esc(c.m)}"><div class="wp">WEEK <input type="text" inputmode="numeric" id="edK" aria-label="WEEK" value="${c.k||''}"> 쪽 <input type="text" inputmode="numeric" id="edP" aria-label="쪽" value="${c.p||''}"></div></td><td class="ed"><button class="mini" data-a="ok" data-id="${c.id}">저장</button></td></tr>`
     :`<tr><td>${where(c)}</td><td><b>${esc(c.w)}</b><br>${esc(c.m)||'(뜻 없음)'}</td><td class="ed"><button class="mini" data-a="ed" data-id="${c.id}">수정</button><button class="mini" data-a="del" data-id="${c.id}">삭제</button></td></tr>`).join('');
 }
 function drop(ids){store.cards=store.cards.filter(c=>!ids.has(c.id));ids.forEach(x=>{delete store.mark[x];delete store.miss[x];delete store.dirty[x];store.gone[x]=1});later();save();fillSel();build()}
 $('list').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;const c=store.cards.find(x=>x.id===b.dataset.id);if(!c)return;
   if(b.dataset.a==='ed'){editing=c.id;list();$('edW').focus()}
-  else if(b.dataset.a==='ok'){const w=$('edW').value.trim();if(!w)return;c.w=w;c.m=$('edM').value.trim();editing=null;touch(c.id);save();list();render()}
+  else if(b.dataset.a==='ok'){const w=$('edW').value.trim();if(!w)return;c.w=w;c.m=$('edM').value.trim();const g=where(c);c.k=int($('edK').value);c.p=int($('edP').value)||(c.k?0:1);editing=null;touch(c.id);save();if(g!==where(c)){fillSel();build()}else{list();render()}}
   else if(confirm(`"${c.w}"을(를) 지울까요?`))drop(new Set([c.id]));
+};
+$('movePage').onclick=()=>{
+  const cs=scope();if(!cs.length)return;
+  const k=prompt(`${where(cs[0])} 단어 ${cs.length}개의 WEEK 번호`,cs[0].k||'');if(k===null)return;if(!int(k))return alert('WEEK는 1 이상의 숫자로 넣으세요.');
+  const p=prompt('단어장 쪽 번호 (모르면 비워 두기)',cs[0].k&&cs[0].p||'');if(p===null)return;
+  cs.forEach(c=>{c.k=int(k);c.p=int(p)||0;touch(c.id)});save();st.day='w'+int(k);st.q=String(int(p)||0);fillSel();build();
 };
 $('delPage').onclick=()=>{const cs=scope();if(confirm(`${where(cs[0])} 단어 ${cs.length}개를 지울까요?`))drop(new Set(cs.map(c=>c.id)))};
 
@@ -359,22 +368,25 @@ async function readAll(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session){$('loginBox').classList.remove('hidden');say('msg','로그인이 필요합니다.');return}
   await sync();
-  const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0,lastAdd=null;
+  const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0,lastAdd=null,warn=false;
   const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
   for(let k=0;k<files.length;k++){
     const at=files.length>1?`${k+1}/${files.length}번째 사진`:'사진';
     say('msg',`${at}을 읽는 중… (10~30초)`);
     try{
-      const got=await readPhoto(base,session.access_token,await shrink(files[k],2000),t=>say('msg',`${at}: ${t}`)),words=got.words;
-      /* WEEK와 모든 단어의 쪽 번호를 읽었으면 단어장 기준, 아니면 등록한 날짜 기준 */
-      const book=got.week&&words.every(x=>x.p);if(book)lastAdd='w'+got.week;else lastAdd=day;
+      const photo=await shrink(files[k],2000),got=await readPhoto(base,session.access_token,photo,t=>say('msg',`${at}: ${t}`)),words=got.words;
+      const seen=await locate(got,()=>{say('msg',`${at}: WEEK와 쪽 번호를 다시 읽는 중…`);return ask(base,session.access_token,got.used,photo,PAGE_PROMPT)});
+      if(seen==='guess')notes.push(`${at}: WEEK가 안 보여 앞뒤 쪽을 보고 WEEK ${words[0].k}로 넣었습니다.`);
+      if(!words.every(x=>x.k)){notes.push(`${at}: WEEK를 읽지 못해 날짜로 묶었습니다. 그 페이지를 고른 뒤 「단어 목록 보기」의 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
+      else if(!words.every(x=>x.p)){notes.push(`${at}: 쪽 번호를 읽지 못한 단어가 있습니다. 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
+      lastAdd=words[0].k?'w'+words[0].k:day;
       const page=Math.max(0,...store.cards.filter(c=>!c.k&&c.d===day).map(c=>c.p))+1,fresh=[],cnt={};
       const have=new Set(store.cards.map(c=>c.w.toLowerCase()));
       for(const x of words){
         const l=x.w.toLowerCase();if(have.has(l)){dup++;continue}
         have.add(l);if(!x.m)blank++;
-        const pp=book?x.p:page,o=book?(cnt[pp]=(cnt[pp]??Math.max(-1,...store.cards.filter(c=>c.k===got.week&&c.p===pp).map(c=>c.o||0))+1)+1)-1:fresh.length;
-        fresh.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),w:x.w,m:x.m,d:day,k:book?got.week:null,p:pp,o});
+        const pp=x.k?x.p||0:page,g=(x.k||0)+'/'+pp,o=x.k?(cnt[g]=(cnt[g]??Math.max(-1,...store.cards.filter(c=>c.k===x.k&&c.p===pp).map(c=>c.o||0))+1)+1)-1:fresh.length;
+        fresh.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),w:x.w,m:x.m,d:day,k:x.k,p:pp,o});
       }
       store.cards.push(...fresh);fresh.forEach(c=>touch(c.id));
       if(!save()){const bad=new Set(fresh.map(c=>c.id));store.cards=store.cards.filter(c=>!bad.has(c.id));bad.forEach(x=>delete store.dirty[x]);throw new Error('브라우저 저장 공간에 저장하지 못했습니다.')}
@@ -387,7 +399,33 @@ async function readAll(){
   if(added)t.push(`${added}개를 등록했습니다. 아래 「단어 목록 보기」에서 틀린 글자가 없는지 확인하세요.`);
   if(dup)t.push(`이미 있는 단어 ${dup}개는 건너뛰었습니다.`);
   if(blank)t.push(`뜻을 읽지 못한 단어가 ${blank}개 있습니다.`);
-  say('msg',[...t,...notes].join('\n'),failed.length?'err':'ok');
+  say('msg',[...t,...notes].join('\n'),failed.length||warn?'err':'ok');
+}
+/* 단어마다 WEEK(k)와 쪽(p)을 정한다. 일부만 읽혔으면 채울 수 있는 것부터 채운다:
+   맞은편 쪽 번호(왼쪽 짝수, 오른쪽 홀수) → 앞뒤 단어의 쪽 → 사진을 한 번 더 읽기 → 이미 등록한 앞뒤 쪽의 WEEK */
+async function locate(got,again){
+  const words=got.words;let pages=got.pages;
+  const pair=()=>{if(pages.length!==2)return;const [l,r]=pages;if(l.p&&!r.p)r.p=l.p+1;else if(r.p&&!l.p&&r.p>1)l.p=r.p-1};
+  const fill=()=>{
+    pair();const wk=pages.map(x=>x.k).find(Boolean)||got.week||null;
+    words.forEach(x=>{const g=pages.length===1?pages[0]:pages[x.i];x.p=(g&&g.p)||x.p0||null;x.k=(g&&g.k)||wk});
+    if(pages.length<2||words.some(x=>x.i===null)){
+      words.forEach((x,n)=>{if(!x.p&&n)x.p=words[n-1].p});
+      for(let n=words.length-2;n>=0;n--)if(!words[n].p)words[n].p=words[n+1].p;
+    }
+  };
+  const ok=()=>words.every(x=>x.k&&x.p);
+  fill();if(ok())return 'read';
+  try{
+    const o=await again();
+    if(!pages.length||o.pages.length===pages.length)pages=o.pages.map((x,n)=>({p:(pages[n]&&pages[n].p)||x.p,k:(pages[n]&&pages[n].k)||x.k}));
+    got.week=got.week||o.week||o.pages.map(x=>x.k).find(Boolean)||null;
+    fill();
+  }catch(e){console.warn(e)}
+  if(words.every(x=>x.k))return 'read';
+  const ps=words.map(x=>x.p).filter(Boolean),near=ps.length?[...new Set(store.cards.filter(c=>c.k&&c.p&&c.p>=Math.min(...ps)-2&&c.p<=Math.max(...ps)+2).map(c=>c.k))]:[];
+  if(near.length===1){words.forEach(x=>x.k=x.k||near[0]);return 'guess'}
+  return 'none';
 }
 async function readPhoto(base,token,dataUrl,tell){
   let first=null,why='';
@@ -397,14 +435,20 @@ async function readPhoto(base,token,dataUrl,tell){
   if(alt){tell(`다른 모델(${alt})로 다시 읽는 중…`);const o=await ask(base,token,alt,dataUrl);if(o.words.length)return o;why=''}
   throw new Error(why||'사진에서 단어를 찾지 못했습니다. 한 페이지가 꽉 차게 다시 찍어 보세요.');
 }
-async function ask(base,token,model,dataUrl){
+const PAGE_RULE=`- pages: 사진에 보이는 페이지를 왼쪽부터 적는다. 한 페이지면 1개, 펼친 두 페이지면 2개.
+- week: 그 페이지의 WEEK 숫자(정수). 바깥쪽 가장자리의 색인 탭에 작게, 또는 세로로 돌려서 인쇄되어 있을 수 있고 왼쪽 페이지는 왼쪽 끝, 오른쪽 페이지는 오른쪽 끝에 있다. 보이지 않으면 null.
+- no: 그 페이지 아래쪽이나 모서리에 인쇄된 쪽 번호(정수). 단어 번호와 헷갈리지 않는다. 보이지 않으면 null. 추측하지 않는다.`;
+const PAGE_PROMPT=`이 사진은 영어 단어장이다. 단어는 읽지 말고 각 페이지의 WEEK와 쪽 번호만 찾아 아래 JSON 하나만 출력하라. 설명·코드블록 없이.
+{"pages":[{"week":1,"no":6},{"week":1,"no":7}]}
+${PAGE_RULE}`;
+async function ask(base,token,model,dataUrl,only){
   let res;
   try{res=await fetch(base+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-    body:JSON.stringify({model,temperature:0,messages:[{role:'user',content:[{type:'text',text:
+    body:JSON.stringify({model,temperature:0,messages:[{role:'user',content:[{type:'text',text:only||
 `이 사진은 영어 단어장의 한 페이지(또는 펼친 두 페이지)다. 외워야 할 표제어(영어 단어·숙어)와 그 한국어 뜻을 왼쪽 페이지부터, 각 페이지 안에서는 단을 따라 위에서 아래 순서로 읽어 아래 JSON 하나만 출력하라. 설명·코드블록 없이.
-{"week":1,"words":[{"w":"영어 표제어","m":"한국어 뜻","p":6}]}
-- week: 페이지에 인쇄된 주차(예: "WEEK 1", "DAY 3", "1주")의 숫자. 사진에 보이지 않으면 null.
-- p: 그 표제어가 있는 페이지 아래쪽에 인쇄된 쪽 번호. 보이지 않으면 null. 추측하지 않는다.
+{"pages":[{"week":1,"no":6},{"week":1,"no":7}],"words":[{"w":"영어 표제어","m":"한국어 뜻","i":0}]}
+${PAGE_RULE}
+- i: 그 표제어가 있는 페이지. pages의 첫째(왼쪽)면 0, 둘째(오른쪽)면 1.
 - 사진에 인쇄된 글자를 그대로 옮긴다. 표제어를 빠뜨리지 않는다.
 - 뜻이 여러 개면 쉼표로 잇는다. 품사가 다르면 " / "로 나눈다.
 - 예문, 예문 해석, 발음기호, 번호, 유의어·반의어·파생어는 넣지 않는다.
@@ -415,12 +459,14 @@ async function ask(base,token,model,dataUrl){
   if(!res.ok){const err=new Error(errText(j,res.status)+(res.status===404?`\n요청한 주소: ${base}/v1/chat/completions · 모델: ${model}`:''));err.auth=res.status===401||res.status===403;throw err}
   const c=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content;
   const txt=String(Array.isArray(c)?c.map(t=>t.text||'').join(''):c||'').replace(/<think>[\s\S]*?<\/think>/g,'');
-  let arr=[];const m=txt.match(/\{[\s\S]*\}/);
-  try{arr=JSON.parse(m[0]).words}
-  catch(e){arr=(txt.match(/\{[^{}]*\}/g)||[]).map(t=>{try{return JSON.parse(t)}catch(e){return null}})}
-  const words=(Array.isArray(arr)?arr:[]).filter(x=>x&&typeof x.w==='string'&&/[a-z]/i.test(x.w)).map(x=>({w:x.w.trim(),m:typeof x.m==='string'?x.m.trim():'',p:Number.isInteger(+x.p)&&+x.p>0&&x.p!==null&&x.p!==''?+x.p:null}));
-  let week=null;try{const w=+JSON.parse(m[0]).week;if(Number.isInteger(w)&&w>0)week=w}catch(e){}
-  return {words,week,used:(j&&j.model)||model};
+  let obj=null;try{obj=JSON.parse(txt.match(/\{[\s\S]*\}/)[0])}catch(e){}
+  /* JSON이 깨졌으면 안쪽 조각만이라도 살린다 */
+  const bits=obj?[]:(txt.match(/\{[^{}]*\}/g)||[]).map(t=>{try{return JSON.parse(t)}catch(e){return null}}).filter(Boolean);
+  const arr=obj?obj.words:bits.filter(x=>'w' in x),pg=obj?obj.pages:bits.filter(x=>'no' in x);
+  const pages=(Array.isArray(pg)?pg:[]).filter(Boolean).slice(0,2).map(x=>({p:int(x.no),k:int(x.week)}));
+  const words=(Array.isArray(arr)?arr:[]).filter(x=>x&&typeof x.w==='string'&&/[a-z]/i.test(x.w)).map(x=>({w:x.w.trim(),m:typeof x.m==='string'?x.m.trim():'',i:[0,1].includes(+(x.i??NaN))?+x.i:null,p0:int(x.p)}));
+  const week=int(obj?obj.week:(txt.match(/"week"\s*:\s*"?([^",}]*)/i)||[])[1]);
+  return {words,pages,week,used:(j&&j.model)||model};
 }
 async function visionModel(base,token,tried){
   try{

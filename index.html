@@ -82,6 +82,7 @@ select{font-size:16px}
 #cam #cdone{justify-self:end}
 .sync{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub);margin:-4px 2px 8px;min-height:34px}
 #who{overflow-wrap:anywhere}.sbtn{flex:none}
+td[colspan]{white-space:normal!important}
 .wp input{display:inline-block;width:64px;margin:0 8px 0 2px}
 footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
 </style>
@@ -127,7 +128,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.6.1</footer>
+  <footer>v1.6.2</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>

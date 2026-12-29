@@ -128,7 +128,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.6.2</footer>
+  <footer>v1.6.3</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -436,8 +436,8 @@ async function readPhoto(base,token,dataUrl,tell){
   if(alt){tell(`다른 모델(${alt})로 다시 읽는 중…`);const o=await ask(base,token,alt,dataUrl);if(o.words.length)return o;why=''}
   throw new Error(why||'사진에서 단어를 찾지 못했습니다. 한 페이지가 꽉 차게 다시 찍어 보세요.');
 }
-const PAGE_RULE=`- pages: 사진에 보이는 페이지를 왼쪽부터 적는다. 한 페이지면 1개, 펼친 두 페이지면 2개.
-- week: 그 페이지의 WEEK 숫자(정수). 바깥쪽 가장자리의 색인 탭에 작게, 또는 세로로 돌려서 인쇄되어 있을 수 있고 왼쪽 페이지는 왼쪽 끝, 오른쪽 페이지는 오른쪽 끝에 있다. 보이지 않으면 null.
+const PAGE_RULE=`- pages: 사진에 보이는 페이지를 왼쪽부터 적는다. 한 페이지면 1개, 펼친 두 페이지면 2개. 옆 페이지가 잘려 일부만 보이면 그 페이지는 없는 것으로 친다.
+- week: 그 페이지의 WEEK 숫자(정수). 보통 페이지 맨 위 모서리의 파란 상자에 "WEEK 1"처럼 있고, 바깥쪽 가장자리의 색인 탭에 세로로 있을 수도 있다. 보이지 않으면 null.
 - no: 그 페이지 아래쪽이나 모서리에 인쇄된 쪽 번호(정수). 단어 번호와 헷갈리지 않는다. 보이지 않으면 null. 추측하지 않는다.`;
 const PAGE_PROMPT=`이 사진은 영어 단어장이다. 단어는 읽지 말고 각 페이지의 WEEK와 쪽 번호만 찾아 아래 JSON 하나만 출력하라. 설명·코드블록 없이.
 {"pages":[{"week":1,"no":6},{"week":1,"no":7}]}
@@ -452,7 +452,8 @@ ${PAGE_RULE}
 - i: 그 표제어가 있는 페이지. pages의 첫째(왼쪽)면 0, 둘째(오른쪽)면 1.
 - 사진에 인쇄된 글자를 그대로 옮긴다. 표제어를 빠뜨리지 않는다.
 - 뜻이 여러 개면 쉼표로 잇는다. 품사가 다르면 " / "로 나눈다.
-- 예문, 예문 해석, 발음기호, 번호, 유의어·반의어·파생어는 넣지 않는다.
+- 잘려서 일부만 보이는 옆 페이지의 단어는 넣지 않는다.
+- 손글씨 메모와 어원 풀이, 예문, 예문 해석, 발음기호, 번호, 유의어·반의어·파생어는 넣지 않는다.
 - 뜻이 사진에 없거나 읽을 수 없으면 m을 ""로 둔다. 추측해서 채우지 않는다.
 - 영어 단어가 없는 사진이면 {"words":[]}만 출력한다.`},{type:'image_url',image_url:{url:dataUrl}}]}]})})}
   catch(e){throw new Error('개인 서버에 연결하지 못했습니다. 라즈베리파이가 켜져 있는지 확인하세요.')}
@@ -486,6 +487,7 @@ function shrink(file,max){
   });
 }
 
+/* 찍은 사진은 메모리에만 두고 기기·계정·무음카메라 보관함 어디에도 저장하지 않는다. 등록이 끝나면 버린다. */
 /* ---------- 무음카메라: butter3662/quiet-cam의 촬영 코드를 가져왔다 (영상 한 장면을 저장하므로 셔터음이 없다) ---------- */
 const cam=(()=>{
 const v=$('cv'),box=$('cbox'),cv=document.createElement('canvas'),face='environment';

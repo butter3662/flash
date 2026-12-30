@@ -116,7 +116,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <select id="dateSel" aria-label="등록일"></select>
     <select id="qSel" aria-label="페이지"></select>
     <div class="seg" id="dirSeg">
-      <button data-v="en" class="on">영 → 한</button><button data-v="ko">한 → 영</button><button data-v="skim">스키밍</button>
+      <button data-v="skim">스키밍</button><button data-v="en" class="on">영 → 한</button><button data-v="ko">한 → 영</button>
     </div>
   </div>
   <div class="row">
@@ -135,7 +135,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 Gemini를 낮은 모델부터 (gemini:auto)">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.13.0</footer>
+  <footer>v1.13.1</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -221,7 +221,7 @@ function render(){
   $('pos').textContent=n?`${Math.min(i+1,n)} / ${n}`:'0 / 0';
   $('score').textContent=skim()?'훑어보기 (기록 안 함)':`알아요 ${right} · 몰라요 ${wrong}`;
   if(!n){$('stage').innerHTML=`<div class="done">${st.pool==='wrong'?'모르는 단어가 없습니다.':st.pool==='star'?'별표한 단어가 없습니다.':'아직 단어가 없습니다. 위에서 단어장 사진을 추가하세요.'}</div>`;return}
-  if(i>=n&&skim()){$('stage').innerHTML='<div class="done"><b>다 훑었습니다</b><p>이제 뜻을 가리고 떠올려 보세요.</p><div class="row" style="justify-content:center"><button class="btn" onclick="build()">다시 훑기</button><button class="btn" onclick="$(\'dirSeg\').children[0].click()">영 → 한 시험 보기</button></div></div>';return}
+  if(i>=n&&skim()){$('stage').innerHTML='<div class="done"><b>다 훑었습니다</b><p>이제 뜻을 가리고 떠올려 보세요.</p><div class="row" style="justify-content:center"><button class="btn" onclick="build()">다시 훑기</button><button class="btn" onclick="document.querySelector(\'#dirSeg [data-v=en]\').click()">영 → 한 시험 보기</button></div></div>';return}
   if(i>=n){$('stage').innerHTML=`<div class="done"><b>한 바퀴 끝!</b><p>알아요 ${right} · 몰라요 ${wrong}</p><div class="row" style="justify-content:center"><button class="btn" onclick="build()">처음부터</button>${wrong?'<button class="btn" onclick="goWrong()">이번에 몰랐던 것만</button>':''}</div></div>`;return}
   const c=queue[i],k=key(c);
   const front=st.dir==='en'?`<div class="word">${esc(c.w)}</div>`:`<div class="mean">${meanHTML(c.m)}</div>`;

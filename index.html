@@ -85,7 +85,7 @@ select{font-size:16px}
 .sync{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub);margin:-4px 2px 8px;min-height:34px}
 #who{overflow-wrap:anywhere}.sbtn{flex:none}
 td[colspan]{white-space:normal!important}
-.wp input{display:inline-block;width:64px;margin:0 8px 0 2px}
+.wp input{display:inline-block;width:46px;padding:8px 6px;margin:0 4px 0 1px}
 .root{font-size:14px;line-height:1.5;color:var(--sub);margin-top:14px;word-break:keep-all}
 td .root{font-size:12px;margin-top:2px}
 footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
@@ -133,7 +133,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.10.0</footer>
+  <footer>v1.10.1</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -164,7 +164,8 @@ const lastGrp=cs=>{const ws=cs.filter(c=>c.k).map(c=>c.k);if(ws.length)return 'w
 const where=c=>c.k?`WEEK ${c.k} · ${c.p?c.p+'쪽':'쪽 번호 없음'}`:`${dayName(c.d)} ${c.p}페이지`;
 let st={day:'all',date:'all',q:'all',dir:'en',pool:'all',shuffle:false};
 let queue=[],i=0,flipped=false,right=0,wrong=0,editing=null;
-const roundNo=new Set();
+/* 이번 바퀴의 답: 카드 id → {ok, 답하기 전의 miss·star}. 뒤로 가서 다시 답하면 앞의 답을 되돌리고 새로 적용한다 */
+const ans=new Map();
 
 const $=id=>document.getElementById(id);
 function seg(el,cb){el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;[...el.children].forEach(x=>x.classList.toggle('on',x===b));cb(b.dataset.v)})}
@@ -203,7 +204,7 @@ const scope=()=>store.cards.filter(c=>(st.day==='all'||grp(c)===st.day)&&(st.dat
 const missN=c=>store.miss[key(c)]||(store.mark[key(c)]==='no'?1:0);
 const pooled=()=>st.pool==='wrong'?scope().filter(missN).sort((a,b)=>missN(b)-missN(a)||(a.d<b.d?1:a.d>b.d?-1:0)):st.pool==='star'?scope().filter(c=>store.star[key(c)]):scope();
 function build(){
-  queue=pooled();roundNo.clear();
+  queue=pooled();ans.clear();
   if(st.shuffle)for(let k=queue.length-1;k>0;k--){const j=Math.random()*(k+1)|0;[queue[k],queue[j]]=[queue[j],queue[k]]}
   i=0;right=0;wrong=0;flipped=false;render();list();
 }
@@ -235,22 +236,36 @@ function render(){
 function flip(){flipped=!flipped;const f=$('flip');if(f)f.classList.toggle('back',flipped)}
 function toggleStar(e){e.stopPropagation();const k=key(queue[i]);if(store.star[k])delete store.star[k];else store.star[k]=1;touch(k);save();$('stage').querySelectorAll('.star').forEach(b=>{b.classList.toggle('on',!!store.star[k]);b.setAttribute('aria-pressed',!!store.star[k])});list()}
 /* 몰라요를 누르면 별표도 켠다. 끄는 것은 직접 누를 때만 */
-function answer(ok){if(i>=queue.length)return;const k=key(queue[i]);const nv=ok?'ok':'no';if(!ok){store.miss[k]=(store.miss[k]||0)+1;store.star[k]=1}if(store.mark[k]!==nv||!ok){store.mark[k]=nv;touch(k)}save();ok?roundNo.delete(k):roundNo.add(k);ok?right++:wrong++;i++;flipped=false;render()}
+function answer(ok){
+  if(i>=queue.length)return;
+  const k=key(queue[i]),old=ans.get(k);
+  if(!old||old.ok!==ok){
+    const was=old||{miss:store.miss[k]||0,star:!!store.star[k]};
+    if(old&&ok){ /* 몰라요를 알아요로 고침: 늘린 횟수와 자동 별표를 되돌린다 */
+      if(was.miss)store.miss[k]=was.miss;else delete store.miss[k];
+      if(!was.star)delete store.star[k];
+    }
+    if(!ok){store.miss[k]=was.miss+1;store.star[k]=1}
+    store.mark[k]=ok?'ok':'no';ans.set(k,{...was,ok});touch(k);save();
+    right=[...ans.values()].filter(x=>x.ok).length;wrong=ans.size-right;
+  }
+  i++;flipped=false;render();
+}
 function skip(){if(i<queue.length){i++;flipped=false;render()}}
 function prev(){if(i>0){i--;flipped=false;render()}}
 /* 이번 바퀴에서 몰랐던 단어만 다시 */
-function goWrong(){queue=queue.filter(c=>roundNo.has(key(c)));roundNo.clear();i=0;right=0;wrong=0;flipped=false;render()}
+function goWrong(){queue=queue.filter(c=>ans.has(key(c))&&!ans.get(key(c)).ok);ans.clear();i=0;right=0;wrong=0;flipped=false;render()}
 function list(){
   for(const b of ['movePage','delPage'])$(b).classList.toggle('hidden',st.q==='all');
   $('list').innerHTML=pooled().map(c=>c.id===editing
-    ?`<tr><td colspan="2"><input type="text" id="edW" aria-label="단어" value="${esc(c.w)}"><input type="text" id="edM" aria-label="뜻" value="${esc(c.m)}"><input type="text" id="edE" aria-label="어원" placeholder="어원" value="${esc(c.e||'')}"><div class="wp">WEEK <input type="text" inputmode="numeric" id="edK" aria-label="WEEK" value="${c.k||''}"> 쪽 <input type="text" inputmode="numeric" id="edP" aria-label="쪽" value="${c.p||''}"></div></td><td class="ed"><button class="mini" data-a="ok" data-id="${c.id}">저장</button></td></tr>`
+    ?`<tr><td colspan="2"><input type="text" id="edW" aria-label="단어" value="${esc(c.w)}"><input type="text" id="edM" aria-label="뜻" value="${esc(c.m)}"><input type="text" id="edE" aria-label="어원" placeholder="어원" value="${esc(c.e||'')}"><div class="wp">WEEK <input type="text" inputmode="numeric" id="edK" aria-label="WEEK" value="${c.k||''}"> 쪽 <input type="text" inputmode="numeric" id="edP" aria-label="쪽" value="${c.p||''}"> 횟수 <input type="text" inputmode="numeric" id="edN" aria-label="몰랐던 횟수" value="${store.miss[c.id]||0}"></div></td><td class="ed"><button class="mini" data-a="ok" data-id="${c.id}">저장</button></td></tr>`
     :`<tr><td>${where(c)}${store.miss[c.id]?`<br>✅×${store.miss[c.id]}`:''}${store.star[c.id]?' ★':''}</td><td><b>${esc(c.w)}</b><br>${esc(c.m)||'(뜻 없음)'}${rootHTML(c)}</td><td class="ed"><button class="mini" data-a="ed" data-id="${c.id}">수정</button><button class="mini" data-a="del" data-id="${c.id}">삭제</button></td></tr>`).join('');
 }
 function drop(ids){store.cards=store.cards.filter(c=>!ids.has(c.id));ids.forEach(x=>{delete store.mark[x];delete store.miss[x];delete store.star[x];delete store.dirty[x];store.gone[x]=1});later();save();fillSel();build()}
 $('list').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;const c=store.cards.find(x=>x.id===b.dataset.id);if(!c)return;
   if(b.dataset.a==='ed'){editing=c.id;list();$('edW').focus()}
-  else if(b.dataset.a==='ok'){const w=$('edW').value.trim();if(!w)return;c.w=w;c.m=$('edM').value.trim();c.e=$('edE').value.trim();const g=where(c);c.k=int($('edK').value);c.p=int($('edP').value)||(c.k?0:1);editing=null;touch(c.id);save();if(g!==where(c)){fillSel();build()}else{list();render()}}
+  else if(b.dataset.a==='ok'){const w=$('edW').value.trim();if(!w)return;c.w=w;c.m=$('edM').value.trim();c.e=$('edE').value.trim();{const n=int($('edN').value);if(n)store.miss[c.id]=n;else delete store.miss[c.id]}const g=where(c);c.k=int($('edK').value);c.p=int($('edP').value)||(c.k?0:1);editing=null;touch(c.id);save();if(g!==where(c)){fillSel();build()}else{list();render()}}
   else if(confirm(`"${c.w}"을(를) 지울까요?`))drop(new Set([c.id]));
 };
 $('movePage').onclick=()=>{

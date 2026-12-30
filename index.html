@@ -135,7 +135,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.11.1</footer>
+  <footer>v1.11.2</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -424,13 +424,13 @@ async function readAll(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session){$('loginBox').classList.remove('hidden');say('msg','로그인이 필요합니다.');return}
   await sync();
-  const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0,lastAdd=null,warn=false,rooted=0;
+  const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0,used='',lastAdd=null,warn=false,rooted=0;
   const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
   for(let k=0;k<files.length;k++){
     const at=files.length>1?`${k+1}/${files.length}번째 사진`:'사진';
     say('msg',`${at}을 읽는 중… (10~30초)`);
     try{
-      const photo=await shrink(files[k],2000),got=await readPhoto(base,session.access_token,photo,t=>say('msg',`${at}: ${t}`)),words=got.words;
+      const photo=await shrink(files[k],2000),got=await readPhoto(base,session.access_token,photo,t=>say('msg',`${at}: ${t}`)),words=got.words;used=got.used;
       const seen=await locate(got,()=>{say('msg',`${at}: WEEK와 쪽 번호를 다시 읽는 중…`);return ask(base,session.access_token,got.used,photo,PAGE_PROMPT)});
       if(seen==='guess')notes.push(`${at}: WEEK가 안 보여 앞뒤 쪽을 보고 WEEK ${words[0].k}로 넣었습니다.`);
       if(!words.every(x=>x.k)){notes.push(`${at}: WEEK를 읽지 못해 날짜로 묶었습니다. 그 페이지를 고른 뒤 「단어 목록 보기」의 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
@@ -455,7 +455,7 @@ async function readAll(){
   pending=failed;$('retryBtn').classList.toggle('hidden',!failed.length);
   if(added){st.day=lastAdd;st.date='all';st.q='all';picked=null;st.pool='all';[...$('poolSeg').children].forEach(b=>b.classList.toggle('on',b.dataset.v==='all'));fillSel();build()}
   const t=[];
-  if(added)t.push(`${added}개를 등록했습니다. 아래 「단어 목록 보기」에서 틀린 글자가 없는지 확인하세요.`);
+  if(added)t.push(`${added}개를 등록했습니다. 아래 「단어 목록 보기」에서 틀린 글자가 없는지 확인하세요.`+(used?` (읽은 모델: ${used})`:''));
   if(dup)t.push(`이미 있는 단어 ${dup}개는 건너뛰었습니다.`+(rooted?` 그중 ${rooted}개에는 비어 있던 어원을 채웠습니다.`:''));
   if(rooted&&!added)build();
   if(blank)t.push(`뜻을 읽지 못한 단어가 ${blank}개 있습니다.`);
@@ -487,11 +487,13 @@ async function locate(got,again){
   if(near.length===1){words.forEach(x=>x.k=x.k||near[0]);return 'guess'}
   return 'none';
 }
+/* auto:smart는 글자를 잘 못 읽는 모델로 갈 수 있어, 설정에 모델을 직접 적지 않았으면 사진을 읽는 모델을 먼저 쓴다 */
 async function readPhoto(base,token,dataUrl,tell){
+  const main=store.cfg.model||await visionModel(base,token,null)||gwModel();
   let first=null,why='';
-  try{first=await ask(base,token,gwModel(),dataUrl);if(first.words.length)return first}
+  try{first=await ask(base,token,main,dataUrl);if(first.words.length)return first}
   catch(err){if(err.auth)throw err;why=err.message}
-  const alt=await visionModel(base,token,first?first.used:gwModel());
+  const alt=main!==gwModel()?gwModel():await visionModel(base,token,first?first.used:main);
   if(alt){tell(`다른 모델(${alt})로 다시 읽는 중…`);const o=await ask(base,token,alt,dataUrl);if(o.words.length)return o;why=''}
   throw new Error(why||'사진에서 단어를 찾지 못했습니다. 한 페이지가 꽉 차게 다시 찍어 보세요.');
 }

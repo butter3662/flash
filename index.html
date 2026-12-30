@@ -132,10 +132,10 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
   <details><summary>단어 목록 보기</summary><button class="mini hidden" id="movePage">이 페이지 WEEK·쪽 바꾸기</button><button class="mini hidden" id="delPage">이 페이지 단어 모두 지우기</button><table id="list"></table></details>
   <details id="cfgBox"><summary>사진 인식 설정</summary>
     <label for="gw" style="display:block;margin:10px 0 4px">개인 서버 주소</label><input type="url" id="gw" placeholder="비워 두면 차계부·MAGI 주소를 씁니다">
-    <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
+    <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 Gemini 성능순 (gemini:auto)">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.11.3</footer>
+  <footer>v1.12.0</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -297,7 +297,6 @@ function gwBase(){
   /* 뒤에 /v1 같은 경로가 붙어 있어도 서버 주소만 쓴다 */
   try{return s?new URL(s).origin:''}catch(e){return ''}
 }
-const gwModel=()=>store.cfg.model||lsObj('carlog_cfg_v1').model||'auto:smart';
 $('gw').value=store.cfg.gw||'';$('model').value=store.cfg.model||'';
 const keepCfg=()=>{store.cfg={gw:$('gw').value.trim(),model:$('model').value.trim()};save()};
 $('gw').onchange=$('model').onchange=keepCfg;
@@ -427,7 +426,7 @@ async function readAll(){
     say('msg',`${at}을 읽는 중… (10~30초)`);
     try{
       const photo=await shrink(files[k],2000),got=await readPhoto(base,session.access_token,photo,t=>say('msg',`${at}: ${t}`)),words=got.words;used=got.used;
-      const seen=await locate(got,()=>{say('msg',`${at}: WEEK와 쪽 번호를 다시 읽는 중…`);return ask(base,session.access_token,got.used,photo,PAGE_PROMPT)});
+      const seen=await locate(got,()=>{say('msg',`${at}: WEEK와 쪽 번호를 다시 읽는 중…`);return ask(base,session.access_token,got.asked,photo,PAGE_PROMPT)});
       if(seen==='guess')notes.push(`${at}: WEEK가 안 보여 앞뒤 쪽을 보고 WEEK ${words[0].k}로 넣었습니다.`);
       if(!words.every(x=>x.k)){notes.push(`${at}: WEEK를 읽지 못해 날짜로 묶었습니다. 그 페이지를 고른 뒤 「단어 목록 보기」의 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
       else if(!words.every(x=>x.p)){notes.push(`${at}: 쪽 번호를 읽지 못한 단어가 있습니다. 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
@@ -483,15 +482,37 @@ async function locate(got,again){
   if(near.length===1){words.forEach(x=>x.k=x.k||near[0]);return 'guess'}
   return 'none';
 }
-/* auto:smart는 글자를 잘 못 읽는 모델로 갈 수 있어, 설정에 모델을 직접 적지 않았으면 사진을 읽는 모델을 먼저 쓴다 */
+/* gemini:auto — 채점 기기(answer-checker)와 같은 규칙. 쓸 수 있는 Gemini를 성능순으로 차례로 시도한다.
+   큰 세대 → 등급(pro > flash > lite) → 작은 버전 → 이름이 짧은 것. 사진을 못 읽거나 용도가 다른 모델은 뺀다.
+   모두 실패하면 아무 모델로나 넘기지 않고 알린다 (한글을 잘못 읽은 뜻이 등록되는 것보다 낫다) */
+function geminiOrder(ids){
+  return ids.map(id=>{
+    const t=id.toLowerCase(),m=t.match(/gemini-(\d+)(?:\.(\d+))?/);
+    if(!m||/image|tts|embed|live|audio|robotics|computer-use|veo|imagen/.test(t))return null;
+    return {id,a:+m[1],c:+(m[2]||0),b:/lite/.test(t)?1:/pro|ultra/.test(t)?3:2};
+  }).filter(Boolean).sort((x,y)=>y.a-x.a||y.b-x.b||y.c-x.c||x.id.length-y.id.length).map(x=>x.id);
+}
+const skipModel=new Set();let order=null,orderAt=0;
+async function models(base,token){
+  const set=(store.cfg.model||'').trim();
+  if(set&&set!=='gemini:auto')return set.split(',').map(x=>x.trim()).filter(Boolean);
+  if(!order||Date.now()-orderAt>36e5){
+    let res;try{res=await fetch(base+'/v1/models?available=1',{headers:{'Authorization':'Bearer '+token}})}catch(e){throw new Error('개인 서버에 연결하지 못했습니다. 라즈베리파이가 켜져 있는지 확인하세요.')}
+    const j=await res.json().catch(()=>null);
+    if(!res.ok||!j||!Array.isArray(j.data))throw new Error('모델 목록을 받지 못했습니다: '+errText(j,res.status));
+    order=geminiOrder(j.data.map(x=>x.id));orderAt=Date.now();
+  }
+  if(!order.length){order=null;throw new Error('지금 쓸 수 있는 Gemini 모델이 없습니다. 무료 한도가 다 됐을 수 있으니 나중에 다시 시도하세요.')}
+  return order;
+}
 async function readPhoto(base,token,dataUrl,tell){
-  const main=store.cfg.model||await visionModel(base,token,null)||gwModel();
-  let first=null,why='';
-  try{first=await ask(base,token,main,dataUrl);if(first.words.length)return first}
-  catch(err){if(err.auth)throw err;why=err.message}
-  const alt=main!==gwModel()?gwModel():await visionModel(base,token,first?first.used:main);
-  if(alt){tell(`다른 모델(${alt})로 다시 읽는 중…`);const o=await ask(base,token,alt,dataUrl);if(o.words.length)return o;why=''}
-  throw new Error(why||'사진에서 단어를 찾지 못했습니다. 한 페이지가 꽉 차게 다시 찍어 보세요.');
+  const list=(await models(base,token)).filter(m=>!skipModel.has(m)).slice(0,5),why=[];
+  for(const m of list){
+    if(why.length)tell(`다음 모델(${m})로 다시 읽는 중…`);
+    try{const o=await ask(base,token,m,dataUrl);if(o.words.length)return o;why.push(`${m}: 단어를 찾지 못함`)}
+    catch(err){if(err.auth||err.net)throw err;if(err.status===422&&/image/i.test(err.message))skipModel.add(m);why.push(`${m}: ${err.message}`)}
+  }
+  throw new Error('사진을 읽지 못했습니다.\n'+(why.join('\n')||'쓸 수 있는 모델이 없습니다.'));
 }
 const PAGE_RULE=`- pages: 사진에 보이는 페이지를 왼쪽부터 적는다. 한 페이지면 1개, 펼친 두 페이지면 2개. 옆 페이지가 잘려 일부만 보이면 그 페이지는 없는 것으로 친다.
 - week: 그 페이지의 WEEK 숫자(정수). 보통 페이지 맨 위 모서리의 파란 상자에 "WEEK 1"처럼 있고, 바깥쪽 가장자리의 색인 탭에 세로로 있을 수도 있다. 보이지 않으면 null.
@@ -502,7 +523,7 @@ ${PAGE_RULE}`;
 async function ask(base,token,model,dataUrl,only){
   let res;
   try{res=await fetch(base+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-    body:JSON.stringify({model,temperature:0,messages:[{role:'user',content:[{type:'text',text:only||
+    body:JSON.stringify({model,temperature:0,max_tokens:16000,messages:[{role:'user',content:[{type:'text',text:only||
 `이 사진은 영어 단어장의 한 페이지(또는 펼친 두 페이지)다. 외워야 할 표제어(영어 단어·숙어)와 그 한국어 뜻을 왼쪽 페이지부터, 각 페이지 안에서는 단을 따라 위에서 아래 순서로 읽어 아래 JSON 하나만 출력하라. 설명·코드블록 없이.
 {"pages":[{"week":1,"no":6},{"week":1,"no":7}],"words":[{"w":"영어 표제어","m":"한국어 뜻","e":"in(안에) + spect(보다)","i":0}]}
 ${PAGE_RULE}
@@ -514,9 +535,10 @@ ${PAGE_RULE}
 - 예문, 예문 해석, 발음기호, 번호, 유의어·반의어·파생어는 넣지 않는다.
 - 뜻이 사진에 없거나 읽을 수 없으면 m을 ""로 둔다. 추측해서 채우지 않는다.
 - 영어 단어가 없는 사진이면 {"words":[]}만 출력한다.`},{type:'image_url',image_url:{url:dataUrl}}]}]})})}
-  catch(e){throw new Error('개인 서버에 연결하지 못했습니다. 라즈베리파이가 켜져 있는지 확인하세요.')}
+  catch(e){throw Object.assign(new Error('개인 서버에 연결하지 못했습니다. 라즈베리파이가 켜져 있는지 확인하세요.'),{net:true})}
   const j=await res.json().catch(()=>null);
-  if(!res.ok){const err=new Error(errText(j,res.status)+(res.status===404?`\n요청한 주소: ${base}/v1/chat/completions · 모델: ${model}`:''));err.auth=res.status===401||res.status===403;throw err}
+  if(!res.ok){const err=new Error(errText(j,res.status)+(res.status===404?`\n요청한 주소: ${base}/v1/chat/completions · 모델: ${model}`:''));err.status=res.status;err.auth=res.status===401||res.status===403;throw err}
+  if(j&&j.choices&&j.choices[0]&&j.choices[0].finish_reason==='length')throw new Error('답이 길이 제한에서 잘림');
   const c=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content;
   const txt=String(Array.isArray(c)?c.map(t=>t.text||'').join(''):c||'').replace(/<think>[\s\S]*?<\/think>/g,'');
   let obj=null;try{obj=JSON.parse(txt.match(/\{[\s\S]*\}/)[0])}catch(e){}
@@ -526,15 +548,7 @@ ${PAGE_RULE}
   const pages=(Array.isArray(pg)?pg:[]).filter(Boolean).slice(0,2).map(x=>({p:int(x.no),k:int(x.week)}));
   const words=(Array.isArray(arr)?arr:[]).filter(x=>x&&typeof x.w==='string'&&/[a-z]/i.test(x.w)).map(x=>({w:x.w.trim(),m:typeof x.m==='string'?x.m.trim():'',e:typeof x.e==='string'?x.e.trim().replace(/^\*?\s*\[\s*/,'').replace(/\s*\]$/,'').slice(0,500):'',i:[0,1].includes(+(x.i??NaN))?+x.i:null,p0:int(x.p)}));
   const week=int(obj?obj.week:(txt.match(/"week"\s*:\s*"?([^",}]*)/i)||[])[1]);
-  return {words,pages,week,used:(j&&j.model)||model};
-}
-async function visionModel(base,token,tried){
-  try{
-    const j=await (await fetch(base+'/v1/models?available=1',{headers:{'Authorization':'Bearer '+token}})).json();
-    const ids=(j.data||[]).map(x=>x.id).filter(id=>id!==tried);
-    for(const p of [/gemini-2\.5-flash(?!-lite)/i,/gemini.*flash/i,/gemini/i,/llama-4/i,/(vl|vision)/i,/pixtral|mistral-small/i]){const hit=ids.find(id=>p.test(id));if(hit)return hit}
-  }catch(e){}
-  return null;
+  return {words,pages,week,used:(j&&j.model)||model,asked:model};
 }
 function shrink(file,max){
   return new Promise((ok,bad)=>{

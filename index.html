@@ -135,7 +135,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.11.0</footer>
+  <footer>v1.11.1</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -435,6 +435,9 @@ async function readAll(){
       if(seen==='guess')notes.push(`${at}: WEEK가 안 보여 앞뒤 쪽을 보고 WEEK ${words[0].k}로 넣었습니다.`);
       if(!words.every(x=>x.k)){notes.push(`${at}: WEEK를 읽지 못해 날짜로 묶었습니다. 그 페이지를 고른 뒤 「단어 목록 보기」의 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
       else if(!words.every(x=>x.p)){notes.push(`${at}: 쪽 번호를 읽지 못한 단어가 있습니다. 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
+      /* 펼친 면이 한쪽으로 크게 쏠리면(예: 12개와 4개) 한 단이 옆 쪽으로 들어갔을 수 있다 */
+      const per={};words.forEach(x=>{per[x.p]=(per[x.p]||0)+1});const ns=Object.entries(per);
+      if(ns.length===2&&words.length>=10&&Math.max(ns[0][1],ns[1][1])>=2.5*Math.min(ns[0][1],ns[1][1])){notes.push(`${at}: ${ns.map(([p,n])=>`${p}쪽 ${n}개`).join(', ')}로 나뉘었습니다. 옆 쪽 단어가 섞이지 않았는지 확인하세요.`);warn=true}
       lastAdd=words[0].k?'w'+words[0].k:day;
       const page=Math.max(0,...store.cards.filter(c=>!c.k&&c.d===day).map(c=>c.p))+1,fresh=[],cnt={};
       const have=new Set(store.cards.map(c=>c.w.toLowerCase()));
@@ -505,7 +508,7 @@ async function ask(base,token,model,dataUrl,only){
 `이 사진은 영어 단어장의 한 페이지(또는 펼친 두 페이지)다. 외워야 할 표제어(영어 단어·숙어)와 그 한국어 뜻을 왼쪽 페이지부터, 각 페이지 안에서는 단을 따라 위에서 아래 순서로 읽어 아래 JSON 하나만 출력하라. 설명·코드블록 없이.
 {"pages":[{"week":1,"no":6},{"week":1,"no":7}],"words":[{"w":"영어 표제어","m":"한국어 뜻","e":"in(안에) + spect(보다)","i":0}]}
 ${PAGE_RULE}
-- i: 그 표제어가 있는 페이지. pages의 첫째(왼쪽)면 0, 둘째(오른쪽)면 1.
+- i: 그 표제어가 있는 페이지. pages의 첫째(왼쪽)면 0, 둘째(오른쪽)면 1. 한 페이지는 보통 2단이라 펼친 두 페이지는 모두 4단이다. 책이 접힌 가운데 선을 기준으로 왼쪽 1·2단은 0, 오른쪽 3·4단은 1이다. 접힌 선 바로 오른쪽의 3단을 왼쪽 페이지로 넣지 않는다.
 - 사진에 인쇄된 글자를 그대로 옮긴다. 표제어를 빠뜨리지 않는다.
 - 뜻이 여러 개면 쉼표로 잇는다. 품사가 다르면 " / "로 나눈다.
 - 잘려서 일부만 보이는 옆 페이지의 단어는 넣지 않는다.

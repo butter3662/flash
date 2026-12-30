@@ -135,7 +135,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 차계부 설정 또는 auto:smart">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.11.2</footer>
+  <footer>v1.11.3</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -232,9 +232,7 @@ function render(){
   if(skim()){
     $('stage').innerHTML=`<div class="scene" id="scene"><div class="face"><span class="tag">${tag}</span>${star}<div class="word">${esc(c.w)}</div><div class="mean" style="margin-top:14px">${meanHTML(c.m)}</div>${rootHTML(c)}</div></div>
      <div class="acts"><button class="plain" onclick="prev()" ${i?'':'disabled'}>이전 (←)</button><button class="go" onclick="skip()">다음 (→)</button></div>`;
-    const sc=$('scene');let x0=null,moved=false;sc.onclick=()=>{if(!moved)skip()};
-    sc.ontouchstart=e=>{x0=e.touches[0].clientX;moved=false};
-    sc.ontouchend=e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>60){moved=true;e.preventDefault();dx<0?skip():prev()}};
+    $('scene').onclick=skip;
     return;
   }
   $('stage').innerHTML=`<div class="scene" id="scene"><div class="flip ${flipped?'back':''}" id="flip">
@@ -242,9 +240,7 @@ function render(){
    <div class="face b"><span class="tag">${tag}</span>${star}${back}</div></div></div>
    <div class="acts"><button class="no" onclick="answer(false)">몰라요 (←)</button><button class="ok" onclick="answer(true)">알아요 (→)</button></div>
    <div class="nav"><button class="btn" onclick="prev()" ${i?'':'disabled'}>이전</button><button class="btn" onclick="skip()">건너뛰기</button></div>`;
-  const sc=$('scene');sc.onclick=flip;
-  let x0=null;sc.ontouchstart=e=>x0=e.touches[0].clientX;
-  sc.ontouchend=e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>60){e.preventDefault();answer(dx>0)}};
+  $('scene').onclick=flip;
 }
 function flip(){flipped=!flipped;const f=$('flip');if(f)f.classList.toggle('back',flipped)}
 function toggleStar(e){e.stopPropagation();const k=key(queue[i]);if(store.star[k])delete store.star[k];else store.star[k]=1;touch(k);save();$('stage').querySelectorAll('.star').forEach(b=>{b.classList.toggle('on',!!store.star[k]);b.setAttribute('aria-pressed',!!store.star[k])});list()}

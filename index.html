@@ -135,7 +135,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 Gemini를 낮은 모델부터 (gemini:auto)">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.13.2</footer>
+  <footer>v1.13.3</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -429,6 +429,7 @@ async function readAll(){
       const seen=await locate(got,two=>{say('msg',`${at}: WEEK와 쪽 번호를 다시 읽는 중…`);return ask(base,session.access_token,got.asked,photo,pagePrompt(two))});
       const nos=[...new Set(words.map(x=>x.p).filter(Boolean))].join('·');
       if(seen.guess&&nos&&words[0].k)notes.push(`${at}: 안 보이는 부분은 흐름을 보고 WEEK ${words[0].k} · ${nos}쪽으로 넣었습니다. 맞는지 확인하세요.`);
+      if(seen.cut.length)notes.push(`${at}: 옆 페이지는 일부만 보여 ${seen.cut.length}개를 뺐습니다 (${seen.cut.join(', ')}). 두 페이지를 다 찍은 것이라면 다시 찍어 주세요.`);
       if(seen.split){notes.push(`${at}: 어느 쪽 단어인지 알 수 없어 순서대로 절반씩 나눴습니다. 쪽을 확인하세요.`);warn=true}
       if(!words.every(x=>x.k)){notes.push(`${at}: WEEK를 읽지 못해 날짜로 묶었습니다. 그 페이지를 고른 뒤 「단어 목록 보기」의 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
       else if(!words.every(x=>x.p)){notes.push(`${at}: 쪽 번호를 읽지 못한 단어가 있습니다. 「WEEK·쪽 바꾸기」로 넣으세요.`);warn=true}
@@ -461,7 +462,17 @@ async function readAll(){
 /* 단어마다 WEEK(k)와 쪽(p)을 정한다. 단어가 11개 이하면 한 페이지, 12개 이상이면 펼친 두 페이지로 본다.
    AI가 일부만 읽었으면 맞은편 쪽 번호(왼쪽 짝수, 오른쪽 홀수) → 쪽만 다시 묻기 → 이미 등록한 앞뒤 쪽의 WEEK 순으로 채운다 */
 async function locate(got,again){
-  const words=got.words,two=words.length>=12,out={guess:false,split:false};
+  const words=got.words,out={guess:false,split:false,cut:[]};
+  /* 한 페이지를 찍을 때 옆 페이지의 가까운 단만 걸쳐 보인 것은 뺀다: 한쪽은 두 단이 다 있는데 다른 쪽은 가운데 단만 있을 때 */
+  if(words.length>=12&&words.every(x=>x.c)){
+    const has=n=>words.some(x=>x.c===n),drop=has(1)&&has(2)&&has(3)&&!has(4)?3:has(3)&&has(4)&&has(2)&&!has(1)?2:0;
+    if(drop){
+      out.cut=words.filter(x=>x.c===drop).map(x=>x.w);
+      const keep=words.filter(x=>x.c!==drop);words.splice(0,words.length,...keep);
+      if(got.pages.length===2)got.pages=[got.pages[drop===3?0:1]];
+    }
+  }
+  const two=words.length>=12;
   let side;
   if(two){
     side=words.map(x=>x.c?(x.c>2?1:0):null);

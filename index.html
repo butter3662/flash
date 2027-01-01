@@ -113,7 +113,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
   </form>
   <div class="row">
     <select id="daySel" aria-label="날짜"></select>
-    <select id="dateSel" aria-label="등록일"></select>
+    <select id="dateSel" aria-label="DAY"></select>
     <select id="qSel" aria-label="페이지"></select>
     <select id="spSel" aria-label="품사"></select>
     <div class="seg" id="dirSeg">
@@ -136,7 +136,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 Gemini를 낮은 모델부터 (gemini:auto)">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.14.0</footer>
+  <footer>v1.15.0</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -182,7 +182,7 @@ seg($('poolSeg'),v=>{
   else if(picked){if(st.day==='all'&&st.date==='all')[st.day,st.date,st.q]=picked;picked=null}
   st.pool=v;fillSel();build();
 });
-/* WEEK와 등록일은 함께 걸린다. 겹치는 단어가 없으면 방금 고른 쪽만 남긴다 */
+/* WEEK와 DAY는 함께 걸린다. 겹치는 단어가 없으면 방금 고른 쪽만 남긴다 */
 $('dateSel').onchange=e=>{st.date=e.target.value;st.q='all';if(!scope().length)st.day='all';fillSel();build()};
 $('daySel').onchange=e=>{st.day=e.target.value;st.q='all';if(!scope().length)st.date='all';fillSel();build()};
 $('spSel').onchange=e=>{st.sp=e.target.value;build()};
@@ -195,11 +195,12 @@ function fillSel(){
   if(!days.includes(st.day))st.day='all';
   $('daySel').innerHTML=`<option value="all">모든 WEEK (${store.cards.length})</option>`+days.map(d=>`<option value="${d}">${grpName(d)} (${store.cards.filter(c=>grp(c)===d).length})</option>`).join('');
   $('daySel').value=st.day;
-  const ds=[...new Set(store.cards.map(c=>c.d))].sort().reverse();
+  const dn=dayOf(),cnt={};store.cards.forEach(c=>{const d=dn(c);cnt[d]=(cnt[d]||0)+1});
+  const ds=Object.keys(cnt).sort((a,b)=>a-b);
   if(!ds.includes(st.date))st.date='all';
-  $('dateSel').innerHTML='<option value="all">모든 등록일</option>'+ds.map(d=>`<option value="${d}">${dayName(d)} (${store.cards.filter(c=>c.d===d).length})</option>`).join('');
+  $('dateSel').innerHTML='<option value="all">모든 DAY</option>'+ds.map(d=>`<option value="${d}">${d==='0'?'DAY 없음':'DAY '+d} (${cnt[d]})</option>`).join('');
   $('dateSel').value=st.date;
-  const ps=st.day==='all'?[]:[...new Set(store.cards.filter(c=>grp(c)===st.day&&(st.date==='all'||c.d===st.date)).map(c=>c.p))].sort((a,b)=>a-b);
+  const ps=st.day==='all'?[]:[...new Set(store.cards.filter(c=>grp(c)===st.day&&(st.date==='all'||dn(c)===+st.date)).map(c=>c.p))].sort((a,b)=>a-b);
   if(!ps.includes(+st.q))st.q='all';
   const pn=st.day[0]==='w'?'쪽':'페이지';
   $('qSel').innerHTML='<option value="all">모든 페이지</option>'+ps.map(p=>`<option value="${p}">${p?p+pn:'쪽 번호 없음'}</option>`).join('');
@@ -216,7 +217,14 @@ function speech(v){
   return [...new Set((Array.isArray(v)?v:String(v??'').split(/[,\/·\s]+/)).map(x=>{x=String(x).trim().toLowerCase().replace(/\.$/,'');return SP[x[0]]?x[0]:en[x]}).filter(Boolean))].join(',');
 }
 const hasSp=(c,v)=>v==='all'||(v==='none'?!c.s:(c.s||'').split(',').includes(v));
-const scope=()=>store.cards.filter(c=>(st.day==='all'||grp(c)===st.day)&&(st.date==='all'||c.d===st.date)&&(st.q==='all'||c.p===+st.q));
+/* DAY: 한 WEEK를 첫 쪽부터 6쪽씩 나눈다. WEEK 1은 DAY 1~6, WEEK 2는 DAY 7~12 …
+   WEEK의 첫 쪽은 그 WEEK에 등록된 가장 앞 쪽이다. 여섯 묶음을 넘는 쪽은 마지막 DAY에 넣는다. WEEK나 쪽을 모르면 0 */
+const DAY_PAGES=6,WEEK_DAYS=6;
+function dayOf(){
+  const first={};store.cards.forEach(c=>{if(c.k&&c.p&&!(first[c.k]<=c.p))first[c.k]=c.p});
+  return c=>c.k&&c.p?(c.k-1)*WEEK_DAYS+Math.min(WEEK_DAYS,Math.floor((c.p-first[c.k])/DAY_PAGES)+1):0;
+}
+const scope=(dn=dayOf())=>store.cards.filter(c=>(st.day==='all'||grp(c)===st.day)&&(st.date==='all'||dn(c)===+st.date)&&(st.q==='all'||c.p===+st.q));
 /* 모르는 것: 한 번이라도 몰랐던 단어를 많이 몰랐던 순으로, 횟수가 같으면 최근에 등록한 것부터 */
 const missN=c=>store.miss[key(c)]||(store.mark[key(c)]==='no'?1:0);
 const view=()=>scope().filter(c=>hasSp(c,st.sp));

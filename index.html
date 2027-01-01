@@ -136,7 +136,7 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:var(--sub)}
     <label for="model" style="display:block;margin:10px 0 4px">모델</label><input type="text" id="model" placeholder="비워 두면 Gemini를 낮은 모델부터 (gemini:auto)">
     <button class="btn" id="saveCfg" style="margin-top:10px">설정 저장</button><div class="msg" id="cfgMsg"></div>
   </details>
-  <footer>v1.15.0</footer>
+  <footer>v1.16.0</footer>
 </div>
 <section id="cam" role="dialog" aria-label="무음카메라" hidden>
   <div class="ctop"><button id="cclose">닫기</button><div><button id="ctorch" aria-pressed="false" hidden>조명</button><button id="cdoc" aria-pressed="false">문서 보정</button></div></div>
@@ -434,6 +434,8 @@ async function run(){
   try{await readAll()}catch(err){say('msg','인식 실패: '+err.message,'err');$('retryBtn').classList.toggle('hidden',!pending.length)}
   finally{busy=false;$('addBtn').classList.remove('busy');$('addBtn').disabled=$('file').disabled=false}
 }
+/* 새로 읽은 뜻이 지금 뜻에서 이어져 더 긴 것인가 (지금 뜻이 끊겨 있을 때만) */
+function longer(m,c){const z=t=>(t||'').replace(/[\s,\/]/g,'');return !!m&&cutMean(c.m,c.s)&&!cutMean(m,c.s)&&z(m).length>z(c.m).length&&z(m).startsWith(z(c.m).slice(0,6))}
 async function readAll(){
   if(!sb)throw new Error('로그인 도구를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침하세요.');
   const base=gwBase();
@@ -441,7 +443,7 @@ async function readAll(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session){$('loginBox').classList.remove('hidden');say('msg','로그인이 필요합니다.');return}
   await sync();
-  const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0,used='',lastAdd=null,warn=false,rooted=0;
+  const files=pending,failed=[],notes=[];let added=0,dup=0,blank=0,used='',lastAdd=null,warn=false,rooted=0,filled=0;
   const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
   for(let k=0;k<files.length;k++){
     const at=files.length>1?`${k+1}/${files.length}번째 사진`:'사진';
@@ -451,6 +453,7 @@ async function readAll(){
       const seen=await locate(got,two=>{say('msg',`${at}: WEEK와 쪽 번호를 다시 읽는 중…`);return ask(base,session.access_token,got.asked,photo,pagePrompt(two))});
       const nos=[...new Set(words.map(x=>x.p).filter(Boolean))].join('·');
       if(seen.guess&&nos&&words[0].k)notes.push(`${at}: 안 보이는 부분은 흐름을 보고 WEEK ${words[0].k} · ${nos}쪽으로 넣었습니다. 맞는지 확인하세요.`);
+      if(got.flaws&&got.flaws.length){notes.push(`${at}: 세 번까지 읽었지만 덜 읽은 곳이 있을 수 있습니다 — 단어 ${words.length}개, ${got.flaws.join(' / ')}. 책과 개수를 비교해 보세요.`);warn=true}
       if(got.lost.length){notes.push(`${at}: 뜻이 잘려서 넣지 않은 단어 ${got.lost.length}개: ${got.lost.join(', ')}. 잘리지 않게 다시 찍으면 그 단어만 들어갑니다.`);warn=true}
       if(seen.cut.length)notes.push(`${at}: 옆 페이지는 일부만 보여 ${seen.cut.length}개를 뺐습니다 (${seen.cut.join(', ')}). 두 페이지를 다 찍은 것이라면 다시 찍어 주세요.`);
       if(seen.split){notes.push(`${at}: 어느 쪽 단어인지 알 수 없어 순서대로 절반씩 나눴습니다. 쪽을 확인하세요.`);warn=true}
@@ -463,7 +466,7 @@ async function readAll(){
       const page=Math.max(0,...store.cards.filter(c=>!c.k&&c.d===day).map(c=>c.p))+1,fresh=[],cnt={};
       const have=new Set(store.cards.map(c=>c.w.toLowerCase()));
       for(const x of words){
-        const l=x.w.toLowerCase();if(have.has(l)){dup++;const c=store.cards.find(c=>c.w.toLowerCase()===l);if(c&&x.s&&!c.s){c.s=x.s;touch(c.id)}if(c&&x.e&&!c.e){c.e=x.e;touch(c.id);rooted++}continue}
+        const l=x.w.toLowerCase();if(have.has(l)){dup++;const c=store.cards.find(c=>c.w.toLowerCase()===l);if(c&&x.s&&!c.s){c.s=x.s;touch(c.id)}if(c&&longer(x.m,c)){c.m=x.m;touch(c.id);filled++}if(c&&x.e&&!c.e){c.e=x.e;touch(c.id);rooted++}continue}
         have.add(l);if(!x.m)blank++;
         const pp=x.k?x.p||0:page,g=(x.k||0)+'/'+pp,o=x.k?(cnt[g]=(cnt[g]??Math.max(-1,...store.cards.filter(c=>c.k===x.k&&c.p===pp).map(c=>c.o||0))+1)+1)-1:fresh.length;
         fresh.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),w:x.w,m:x.m,e:x.e,s:x.s,d:day,k:x.k,p:pp,o});
@@ -478,7 +481,8 @@ async function readAll(){
   const t=[];
   if(added)t.push(`${added}개를 등록했습니다. 아래 「단어 목록 보기」에서 틀린 글자가 없는지 확인하세요.`+(used?` (읽은 모델: ${used})`:''));
   if(dup)t.push(`이미 있는 단어 ${dup}개는 건너뛰었습니다.`+(rooted?` 그중 ${rooted}개에는 비어 있던 어원을 채웠습니다.`:''));
-  if(rooted&&!added)build();
+  if(filled)t.push(`끊겨 있던 뜻 ${filled}개를 채웠습니다.`);
+  if((rooted||filled)&&!added)build();
   if(blank)t.push(`뜻을 읽지 못한 단어가 ${blank}개 있습니다.`);
   say('msg',[...t,...notes].join('\n'),failed.length||warn?'err':'ok');
 }
@@ -487,7 +491,9 @@ async function readAll(){
 async function locate(got,again){
   const words=got.words,out={guess:false,split:false,cut:[]};
   /* 한 페이지를 찍을 때 옆 페이지의 가까운 단만 걸쳐 보인 것은 뺀다: 한쪽은 두 단이 다 있는데 다른 쪽은 가운데 단만 있을 때 */
-  if(words.length>=12&&words.every(x=>x.c)){
+  /* 오른쪽 페이지의 쪽 번호까지 실제로 보였으면 단어가 적어도(WEEK 마지막 쪽) 온전한 두 페이지다 */
+  const real=got.pages.length===2&&got.pages.every(x=>x.p&&!x.g)&&words.every(x=>x.c)&&words.some(x=>x.c<3)&&words.some(x=>x.c>2);
+  if(!real&&words.length>=12&&words.every(x=>x.c)){
     const has=n=>words.some(x=>x.c===n),drop=has(1)&&has(2)&&has(3)&&!has(4)?3:has(3)&&has(4)&&has(2)&&!has(1)?2:0;
     if(drop){
       out.cut=words.filter(x=>x.c===drop).map(x=>x.w);
@@ -495,7 +501,7 @@ async function locate(got,again){
       if(got.pages.length===2)got.pages=[got.pages[drop===3?0:1]];
     }
   }
-  const two=words.length>=12;
+  const two=words.length>=12||real;
   let side;
   if(two){
     side=words.map(x=>x.c?(x.c>2?1:0):null);
@@ -550,13 +556,50 @@ async function models(base,token){
   if(!order.length){order=null;throw new Error('지금 쓸 수 있는 Gemini 모델이 없습니다. 무료 한도가 다 됐을 수 있으니 나중에 다시 시도하세요.')}
   return order;
 }
-async function readPhoto(base,token,dataUrl,tell){
-  const list=(await models(base,token)).filter(m=>!skipModel.has(m)).slice(0,6),why=[];
-  for(const m of list){
-    if(why.length)tell(`다음 모델(${m})로 다시 읽는 중…`);
-    try{const o=await ask(base,token,m,dataUrl);if(o.words.length)return o;why.push(`${m}: 단어를 찾지 못함`)}
-    catch(err){if(err.auth||err.net)throw err;if(err.status===422&&/image/i.test(err.message))skipModel.add(m);why.push(`${m}: ${err.message}`)}
+/* 뜻이 중간에 끊겼나: 쉼표나 여는 괄호로 끝남, 괄호가 안 닫힘, 동사뿐인 단어인데 "~다"로 끝나지 않음 */
+function cutMean(m,sp){
+  const t=(m||'').trim();if(!t)return false;
+  if(/[,([\/]$/.test(t)||(t.match(/[[(]/g)||[]).length!==(t.match(/[\])]/g)||[]).length)return true;
+  return sp==='동'&&!/다$/.test(t.replace(/\s*[[(][^\])]*[\])]\s*$/,''));
+}
+/* 덜 읽은 답의 문제점. 비어 있으면 통과 */
+function flaws(o){
+  const n=o.words.length,cs=new Set(o.words.map(x=>x.c)),f=[];
+  const last=o.pages.length===2&&o.pages.every(x=>x.p&&!x.g)&&[1,2,3].every(c=>cs.has(c)); /* 오른쪽이 WEEK 마지막 쪽 */
+  if(last?false:n<12?n<7||cs.size<2:[1,2,3,4].some(c=>!cs.has(c)))f.push('단어가 적음');
+  if(o.miss.length)f.push('빠진 단어: '+o.miss.join(', '));
+  const m=o.words.filter(x=>cutMean(x.m,x.s));if(m.length)f.push('뜻이 끊김: '+m.map(x=>x.w).join(', '));
+  return f;
+}
+/* 두 답을 합친다: 단어가 많은 쪽을 바탕으로, 빠진 단어를 더하고 끊긴 뜻을 온전한 것으로 바꾼다 */
+function merge(a,b){
+  if(b.words.length>a.words.length)[a,b]=[b,a];
+  const words=a.words.map(x=>({...x})),at=new Map(words.map((x,i)=>[x.w.toLowerCase(),i]));
+  for(const y of b.words){
+    const i=at.get(y.w.toLowerCase());
+    if(i===undefined){at.set(y.w.toLowerCase(),words.length);words.push({...y});continue}
+    const x=words[i];if(y.m&&(!x.m||cutMean(x.m,x.s)&&!cutMean(y.m,y.s)))x.m=y.m;x.e=x.e||y.e;x.s=x.s||y.s;
   }
+  if(words.every(x=>x.c))words.sort((x,y)=>x.c-y.c);
+  const ok=w=>at.has(w.toLowerCase()),uniq=l=>[...new Set(l)].filter(w=>!ok(w));
+  const pages=a.pages.length?a.pages:b.pages;
+  return {...a,words,pages,week:a.week||b.week,lost:uniq([...a.lost,...b.lost]),miss:uniq([...a.miss,...b.miss]),used:[...new Set([a.used,b.used])].join(' + ')};
+}
+async function readPhoto(base,token,dataUrl,tell){
+  const list=(await models(base,token)).filter(m=>!skipModel.has(m)),why=[];
+  let best=null,reads=0,fails=0;
+  while(list.length&&reads<3&&fails<6){
+    /* 처음은 가장 낮은 모델. 덜 읽었으면 중간 모델, 그래도 모자라면 가장 높은 모델로 다시 읽는다 */
+    const m=list.splice(reads===0?0:reads===1?list.length>>1:list.length-1,1)[0];
+    if(best)tell(`덜 읽은 곳이 있어 다시 읽는 중… (${m})`);else if(why.length)tell(`다음 모델(${m})로 다시 읽는 중…`);
+    try{
+      const o=await ask(base,token,m,dataUrl);
+      if(!o.words.length){why.push(`${m}: 단어를 찾지 못함`);fails++;continue}
+      reads++;best=best?merge(best,o):o;
+      best.flaws=flaws(best);if(!best.flaws.length)return best;
+    }catch(err){if((err.auth||err.net)&&!best)throw err;if(err.status===422&&/image/i.test(err.message))skipModel.add(m);why.push(`${m}: ${err.message}`);fails++}
+  }
+  if(best)return best;
   throw new Error('사진을 읽지 못했습니다.\n'+(why.join('\n')||'쓸 수 있는 모델이 없습니다.'));
 }
 /* 이미 등록한 쪽 중 마지막 네 쪽: 쪽 번호가 안 보일 때 AI가 흐름으로 짐작할 근거 */
@@ -573,7 +616,12 @@ const pagePrompt=two=>`영어 단어장 사진이다. 이 사진은 ${two?'펼�
 {"pages":[{"week":1,"no":6,"guess":false}]}
 ${PAGE_RULE}${flow()}`;
 const wordPrompt=()=>`영어 단어장 사진이다. 다섯 가지만 가져와라: 단어, 뜻, 어원, 품사, 그리고 그 페이지의 쪽 번호(WEEK 포함). 쪽 번호를 빼먹지 않는다. JSON만 출력하라.
-{"words":[{"w":"inspect","m":"점검하다, 조사하다","e":"in(안에) + spect(보다)","s":"동","c":1}],"cut":[],"pages":[{"week":1,"no":6,"guess":false}]}
+{"cols":[["inspect","respect"],["expect","suspect"]],"words":[{"w":"inspect","m":"점검하다, 조사하다","e":"in(안에) + spect(보다)","s":"동","c":1}],"cut":[],"pages":[{"week":1,"no":6,"guess":false}]}
+
+[읽는 순서] 반드시 이 순서로 한다.
+1. 먼저 사진 전체를 왼쪽 끝에서 오른쪽 끝까지 훑어, 단마다 크고 굵은 파란 영어 단어를 모두 찾아 cols에 적는다. cols[0]이 1단, cols[1]이 2단이다.
+2. 한 페이지에는 단이 반드시 2개 나란히 있고, 한 단에 보통 4~5개, 한 페이지에 8~10개가 있다. 단을 하나만 적었거나 한 페이지에 5개쯤이면 오른쪽 단을 빼먹은 것이니 다시 본다.
+3. 그다음 cols에 적은 단어를 하나도 빼지 않고 words에 자세히 적는다.
 
 [단어 하나의 생김새] 위에서부터 이 순서로 인쇄되어 있다.
 1. 크고 굵은 파란 영어 단어 → w. 그 오른쪽 형광 칠한 *[ ... ] → e
@@ -583,7 +631,7 @@ const wordPrompt=()=>`영어 단어장 사진이다. 다섯 가지만 가져와�
 
 [옮기는 법]
 - w, m, e는 인쇄된 글자를 한 글자도 바꾸지 않고 옮긴다. m의 쉼표와 [ ], ( )도 그대로 둔다.
-- m이 두 줄이면 끝까지 이어 쓴다. 한국어로 말이 되는지 다시 보고, 말이 안 되면 잘못 읽은 것이니 그 부분을 다시 읽는다.
+- m은 두세 줄일 때가 많다. 줄 끝이 쉼표이거나 말이 끊겼으면 다음 줄까지 끝까지 이어 쓴다. 한국어로 말이 되는지 다시 보고, 말이 안 되면 잘못 읽은 것이니 그 부분을 다시 읽는다.
 - m의 글자를 읽을 수 없으면 ""로 둔다. 네가 아는 뜻으로 채우지 않는다.
 - e는 *[ 와 ] 를 빼고 옮긴다. 책이 말려 끝이 잘렸으면, 같은 어근이 사진의 다른 단어에 온전히 있을 때만 그것을 보고 채운다. 없으면 보이는 데까지만 쓴다.
 - s의 동그라미가 흐려 안 보이면 뜻(m)을 보고 정한다. "~하다"는 동, "~한, ~의"는 형, 사물이나 개념 이름은 명이다.
@@ -593,8 +641,9 @@ const wordPrompt=()=>`영어 단어장 사진이다. 다섯 가지만 가져와�
 [단과 페이지]
 - 한 페이지는 2단이다. c는 단어가 있는 단을 사진 왼쪽부터 센 번호다. 한 페이지면 1, 2이고 펼친 두 페이지면 1, 2(왼쪽 페이지), 3, 4(오른쪽 페이지)다.
 - 1단을 위에서 아래로 다 읽고 2단, 3단, 4단으로 간다.
-- 옆 페이지가 한 단만 보이거나 잘려 있으면 그 페이지는 없는 것으로 친다. 그 페이지의 단어는 words에도 cut에도 넣지 않고, 단어 수에도 세지 않는다.
 - 단어가 11개 이하면 한 페이지 사진이다. pages에 1개만 적는다. 12개 이상이면 펼친 두 페이지 사진이다. pages에 왼쪽, 오른쪽 순서로 2개를 적는다.
+- 다만 WEEK의 마지막 쪽은 단어가 두세 개뿐일 수 있다. 양쪽 페이지가 다 찍혔고 아래에 쪽 번호가 둘 다 보이면, 단어가 11개 이하라도 두 페이지로 적는다.
+- 단어장 뒤에 다른 책이나 문제지가 함께 찍혀 있으면 그 글자(지문, DAY 탭 등)는 모두 무시한다.
 ${PAGE_RULE}
 - 단어가 없는 사진이면 {"words":[],"pages":[]}.${flow()}`;
 async function ask(base,token,model,dataUrl,only){
@@ -614,7 +663,9 @@ async function ask(base,token,model,dataUrl,only){
   const words=(Array.isArray(obj.words)?obj.words:[]).filter(x=>x&&typeof x.w==='string'&&/[a-z]/i.test(x.w)).map(x=>({w:x.w.trim(),m:typeof x.m==='string'?x.m.trim():'',e:typeof x.e==='string'?x.e.trim().replace(/^\*?\s*\[\s*/,'').replace(/\s*\]$/,'').slice(0,500):'',s:speech(x.s),c:int(x.c)}));
   const week=int(obj.week);
   const lost=(Array.isArray(obj.cut)?obj.cut:[]).filter(x=>typeof x==='string'&&/[a-z]/i.test(x)).slice(0,20);
-  return {words,lost,pages,week,used:(j&&j.model)||model,asked:model};
+  const has=new Set([...words.map(x=>x.w),...lost].map(x=>x.toLowerCase()));
+  const miss=(Array.isArray(obj.cols)?obj.cols.flat():[]).filter(x=>typeof x==='string'&&/[a-z]/i.test(x)&&!has.has(x.trim().toLowerCase()));
+  return {words,lost,miss,pages,week,used:(j&&j.model)||model,asked:model};
 }
 function shrink(file,max){
   return new Promise((ok,bad)=>{
